@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.13] - 2026-10-19
+
+### Changed
+
+- **Updated to specpress 3.4.18** — Pulls in fixes for: spurious tracked changes in DOCX/HTML diff exports caused by cached diagram SVGs and plain-markdown-linked SVG images round-tripping with CRLF instead of LF line endings (now normalized silently on read/embed, including when `FileResolver` unpacks a git commit to its temp directory); and a stale/incomplete git-commit cache directory that could cause `ENOENT` errors during DOCX/HTML export or diff after an interrupted process or crash. Also includes a code-fence color scheme update (light-grey background, matching the printed 3GPP look) for fenced code blocks and ASN.1 syntax highlighting in both HTML and DOCX output. See the [specpress changelog](https://github.com/Ericsson/specpress/blob/main/CHANGELOG.md#3418---2026-10-19) for details.
+
 ## [0.7.12] - 2026-10-13
 
 ### Added
