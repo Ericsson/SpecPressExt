@@ -1,43 +1,91 @@
-const { execSync } = require('child_process')
+/**
+ * Test runner for the extension and the bundled SpecPress library.
+ *
+ *   1. Library unit tests (test/lib, incl. RAN4 TypeScript) and release-script
+ *      tests (test/scripts) in one `node --import tsx --test` batch.
+ *   2. Extension tests (test/vscode), each run as its own node process
+ *      (they print "N passed, M failed" and exit with their own status).
+ *   3. Library e2e tests, run individually (skipped with --quick).
+ *
+ * Usage: node scripts/run-tests.js [--quick]
+ */
+const { execSync, spawnSync } = require('child_process')
 const fs = require('fs')
 const path = require('path')
 
-const testDir = path.join(__dirname, '..', 'test')
+// Ensure UTF-8 output on Windows
+if (process.platform === 'win32') {
+  try { execSync('chcp 65001', { stdio: 'ignore' }) } catch (e) {}
+}
+
+const repoRoot = path.join(__dirname, '..')
+const testDir = path.join(repoRoot, 'test')
+const libTestDir = path.join(testDir, 'lib')
+const extTestDir = path.join(testDir, 'vscode')
 const quick = process.argv.includes('--quick')
 
-/** Test files skipped in --quick mode (e.g. slow DOCX tests). */
-const SLOW_TESTS = new Set([
-  'paragraphClassification.test.js',
-  'docx-diff-e2e.test.js'
-])
+// Library tests excluded from the node --test batch: they manage their own
+// skip/exit logic (process.exit). docxExport-e2e also starts MS Word.
+const LIB_E2E_TESTS = [
+  path.join(libTestDir, 'docx-diff', 'docx-diff-e2e.test.js'),
+  path.join(libTestDir, 'docx-diff', 'docx-diff-libre-e2e.test.js'),
+  path.join(libTestDir, 'docx-diff', 'docx-diff-diagrams-e2e.test.js'),
+  path.join(libTestDir, 'md2docx', 'handlers', 'mermaidBrowserKill.test.js'),
+  path.join(libTestDir, 'md2docx', 'docxExport-e2e.test.js'),
+]
+const LIB_E2E_SET = new Set(LIB_E2E_TESTS)
 
-function findTests(dir) {
-  const results = []
+/** Recursively lists files below `dir` ending with one of `exts`, sorted. */
+function findTests(dir, exts) {
+  if (!fs.existsSync(dir)) return []
+  const files = []
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) {
-      if (entry.name === 'integration') continue
-      results.push(...findTests(full))
-    } else if (entry.name.endsWith('.test.js')) results.push(full)
+    if (entry.isDirectory()) files.push(...findTests(full, exts))
+    else if (exts.some(ext => entry.name.endsWith(ext))) files.push(full)
   }
-  return results.sort()
+  return files.sort()
 }
 
-const allTests = findTests(testDir)
-const tests = quick ? allTests.filter(t => !SLOW_TESTS.has(path.basename(t))) : allTests
-const skipped = allTests.length - tests.length
-let failed = 0
+const rel = f => path.relative(testDir, f).replace(/\\/g, '/')
+const failures = []
 
-for (const t of tests) {
-  const label = path.relative(testDir, t)
-  console.log(`\n── ${label} ──`)
-  try {
-    execSync(`node "${t}"`, { stdio: 'inherit' })
-  } catch (e) {
-    failed++
-  }
+// 1. Library unit tests (JS + RAN4 TypeScript) and the release-script tests in a single node --test run
+const libUnitTests = [
+  ...findTests(libTestDir, ['.test.js', '.test.ts']).filter(f => !LIB_E2E_SET.has(f)),
+  ...findTests(path.join(testDir, 'scripts'), ['.test.js']),
+]
+console.log(`Running ${libUnitTests.length} library/script test file(s)...\n`)
+const libResult = spawnSync(
+  `"${process.execPath}" --import tsx --test --test-reporter=spec ${libUnitTests.map(f => `"${f}"`).join(' ')}`,
+  { cwd: repoRoot, stdio: 'inherit', shell: true }
+)
+if (libResult.status !== 0) failures.push('library unit tests')
+
+// 2. Extension tests, one process each
+const extTests = findTests(extTestDir, ['.test.js'])
+for (const file of extTests) {
+  console.log(`\n── ${rel(file)} ──`)
+  const r = spawnSync(process.execPath, [file], { cwd: repoRoot, stdio: 'inherit' })
+  if (r.status !== 0) failures.push(rel(file))
 }
 
-console.log(`\n${'═'.repeat(40)}`)
-console.log(`${tests.length} test file(s), ${failed} failed${skipped ? `, ${skipped} skipped (--quick)` : ''}`)
-process.exit(failed > 0 ? 1 : 0)
+// 3. Library e2e tests, individually
+const e2eTests = quick ? [] : LIB_E2E_TESTS.filter(f => fs.existsSync(f))
+for (const file of e2eTests) {
+  console.log(`\n── ${rel(file)} ──\n`)
+  const r = spawnSync(process.execPath, [file], { cwd: path.dirname(file), stdio: 'inherit' })
+  if (r.status !== 0) failures.push(rel(file))
+}
+
+console.log(`\n${'═'.repeat(50)}`)
+console.log(`Library unit tests: ${libResult.status === 0 ? 'passed' : 'FAILED'} (${libUnitTests.length} file(s))`)
+console.log(`Extension tests: ${extTests.length} file(s)`)
+console.log(quick ? 'Library e2e tests: skipped (--quick)' : `Library e2e tests: ${e2eTests.length} file(s)`)
+if (failures.length) {
+  console.log(`\nFailed (${failures.length}):`)
+  for (const f of failures) console.log(`  - ${f}`)
+} else {
+  console.log('\nAll tests passed.')
+}
+process.exit(failures.length ? 1 : 0)
