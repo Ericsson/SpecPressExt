@@ -1,7 +1,7 @@
 const vscode = require('vscode')
 const path = require('path')
 const { getRepoRoot, exportHtml: exportHtmlCore, collectFiles, collectFilesFromCommit, formatExportMessage } = require('specpress')
-const { pickVersions, collectFilesFromUris, collectFilesFromCommitUris, formatExportTimestamp, showExportNotification, warnIfMscgenMissing } = require('./helpers')
+const { pickVersions, pickDiffSectionScope, collectFilesFromUris, collectFilesFromCommitUris, formatExportTimestamp, showExportNotification, warnIfMscgenMissing } = require('./helpers')
 const { selectCoverPage } = require('./coverPageSelector')
 
 /**
@@ -57,6 +57,14 @@ async function exportHtml(state, config, extensionDir, uri, allUris) {
   const coverPageChoice = await selectCoverPage(config, specRoot)
   if (!coverPageChoice) return
 
+  // For a diff: only the changed sections, or all selected ones
+  let onlyChanged = false
+  if (isDiff) {
+    const scope = await pickDiffSectionScope()
+    if (scope === null) return
+    onlyChanged = scope
+  }
+
   const frontPageData = coverPageChoice.type === 'standard' ? coverPageChoice.frontPage : null
   const crCoverPageData = coverPageChoice.type === 'cr' ? coverPageChoice.crData : null
 
@@ -109,9 +117,14 @@ async function exportHtml(state, config, extensionDir, uri, allUris) {
           frontPageData,
           crCoverPageData,
           insertOmitted: !config.isSpecRootSelection(uris),
+          omitUnchangedSections: onlyChanged,
         })
       }
     )
+
+    if (onlyChanged && result.keptSections === 0) {
+      vscode.window.showWarningMessage('SpecPress: The selected versions do not differ in the selected sections — the HTML diff contains no changes.')
+    }
 
     const exportLabel = isDiff
       ? `HTML diff (${shortHash || 'local'} vs ${compareShortHash || 'local'})`

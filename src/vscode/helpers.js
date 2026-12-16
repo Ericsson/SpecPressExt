@@ -643,12 +643,34 @@ function warnIfMscgenMissing() {
   }
 }
 
+/**
+ * Asks which sections a DIFF export should contain.
+ * @returns {Promise<boolean|null>} true = only the changed (sub-)sections,
+ *   false = all selected sections, null = cancelled.
+ */
+async function pickDiffSectionScope() {
+  const choice = await vscode.window.showQuickPick([
+    {
+      label: 'Only changed sections',
+      description: 'Unchanged (sub-)sections are replaced by "=== unmodified sections omitted ==="',
+      value: true
+    },
+    {
+      label: 'All selected sections',
+      description: 'Changed and unchanged sections',
+      value: false
+    }
+  ], { placeHolder: 'Sections to include in the DIFF' })
+  return choice ? choice.value : null
+}
+
 module.exports = {
   NOT_CONFIGURED_MSG,
   formatExportTimestamp,
   showExportNotification,
   pickCommit,
   pickVersions,
+  pickDiffSectionScope,
   collectFilesFromUris,
   collectFilesFromCommitUris,
   insertOmittedMarkers,

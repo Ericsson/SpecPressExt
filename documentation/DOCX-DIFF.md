@@ -19,7 +19,7 @@ It requires either Microsoft Word or LibreOffice to be installed locally.
 2. **Right-click** → "Compare as DOCX"
 3. **Select versions** - Pick 2-5 commits or local files
 4. **Enter author names** - For each version transition (smart defaults provided)
-5. **Choose omitted markers** - Yes/No for excluded sections
+5. **Choose the sections to include** - *Only changed sections* (every unchanged (sub-)section is replaced by an "=== unmodified sections omitted ===" placeholder) or *All selected sections*. Placeholders for parts outside the selection are inserted automatically unless the entire specification root is exported.
 6. **Save** - Choose location (filename auto-generated if CR exists)
 7. **Open result** - Click "Open in Word" button in notification
 
