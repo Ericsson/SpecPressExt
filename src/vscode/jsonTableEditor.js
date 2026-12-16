@@ -4,7 +4,7 @@ const fs = require('fs')
 const MarkdownIt = require('markdown-it')
 const texmath = require('markdown-it-texmath')
 const katex = require('katex')
-const { buildSpanMap, normalizeJsonTable, preprocessLatex } = require('specpress')
+const { buildSpanMap, normalizeJsonTable, preprocessLatex, useSpecPressMarkdown } = require('specpress')
 
 /**
  * Custom editor provider for JsonTable files.
@@ -24,6 +24,8 @@ class JsonTableEditorProvider {
       renderToString: (latex, opts) => katex.renderToString(preprocessLatex(latex, opts && opts.displayMode), opts)
     }
     this.md.use(texmath, { engine: katexEngine, delimiters: 'dollars' })
+    // Same syntax as the preview and exports: ^sup^, ~sub~, straight quotes
+    useSpecPressMarkdown(this.md)
   }
 
   async resolveCustomTextEditor(document, webviewPanel) {
