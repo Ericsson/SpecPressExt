@@ -334,30 +334,28 @@ test('returns original HTML when no <body> tag found', () => {
   assert.strictEqual(result, html)
 })
 
-console.log('\napplyDiff - JsonTable inlining')
+console.log('\napplyDiff - JsonTable links')
 
-test('inlines JsonTable from baseline cache', () => {
-  const jsonContent = '{"columns":[{"name":"A"}],"rows":[["1"]]}'
+test('JsonTable link text inside inline code is not expanded in the baseline', () => {
   const fileDir = path.join(path.sep, 'dir')
   const filePath = path.join(fileDir, 'file.md')
-  const jsonPath = path.join(fileDir, 'table.json')
+  const md = 'A link like `[JsonTable](table.json)` in your file.'
   const state = makeState({
-    [filePath]: `<!-- FILE: ${filePath} -->\n[JsonTable](table.json)`,
-    [jsonPath]: jsonContent
+    [filePath]: md,
+    [path.join(fileDir, 'table.json')]: '{"columns":[{"key":"a","name":"A"}],"rows":[{"a":"1"}]}'
   })
-  let baselineRenderedContent = ''
+  let baselineRenderedContent = null
   const handler = {
     frontPageHtml: null,
     renderBody(content) {
-      if (!baselineRenderedContent) baselineRenderedContent = content
-      return '<p>table</p>'
+      if (baselineRenderedContent === null) baselineRenderedContent = content
+      return '<p>A link like <code>[JsonTable](table.json)</code> in your file.</p>'
     }
   }
-  const config = makeConfig()
-  const currentHtml = wrapHtml('<p>modified table</p>')
-  applyDiff(state, handler, config, currentHtml, 'modified', filePath, null, { baseDir: fileDir })
-  assert.ok(baselineRenderedContent.includes('```jsonTable'), 'should inline JsonTable as fenced code block')
-  assert.ok(baselineRenderedContent.includes(jsonContent), 'should contain the JSON content')
+  const currentHtml = wrapHtml('<p>A link like <code>[JsonTable](table.json)</code> in your file.</p>')
+  const result = applyDiff(state, handler, makeConfig(), currentHtml, md, filePath, null, { baseDir: fileDir })
+  assert.strictEqual(baselineRenderedContent, md, 'baseline markdown must be passed on unmodified')
+  assert.ok(!result.includes('<ins') && !result.includes('<del'), 'no tracked changes')
 })
 
 console.log('\napplyDiff - FILE markers and data-source-file injection')
