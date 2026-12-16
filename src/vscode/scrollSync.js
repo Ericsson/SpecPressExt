@@ -366,6 +366,26 @@ function gotoChange(direction) {
   vscode.postMessage({ type: 'changeNavigated', index: index + 1, total: groups.length });
 }
 
+// Cross references ([x](file.md#x.x.1), rendered as <a href="#sec_…" data-ref-file=…>):
+// jump to the target if it is part of the rendered preview, otherwise open the target
+// file at the referenced line (the preview follows the editor).
+window.addEventListener('click', (e) => {
+  const link = e.target && e.target.closest ? e.target.closest('a[href^="#"]') : null;
+  if (!link) return;
+  const id = decodeURIComponent(link.getAttribute('href').slice(1));
+  const target = id && document.getElementById(id);
+  if (target) {
+    e.preventDefault();
+    target.scrollIntoView({ block: 'start' });
+    return;
+  }
+  const file = link.getAttribute('data-ref-file');
+  if (file) {
+    e.preventDefault();
+    vscode.postMessage({ type: 'openFile', sourceFile: file, sourceLine: parseInt(link.getAttribute('data-ref-line')) || 0 });
+  }
+});
+
 window.addEventListener('dblclick', (e) => {
   let el = e.target;
   while (el && !el.getAttribute('data-source-file')) {

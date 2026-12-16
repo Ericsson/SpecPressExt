@@ -30,6 +30,7 @@ const { SectionSymbolProvider } = require('./vscode/sectionSymbolProvider')
 const { SectionHoverProvider } = require('./vscode/sectionHoverProvider')
 const { SectionDiagnostics } = require('./vscode/sectionDiagnostics')
 const { checkLinksCommand } = require('./vscode/linkCheck')
+const { insertReference } = require('./vscode/insertReference')
 const { HeadingCompletionProvider, TRIGGER_CHARACTERS: HeadingCompletionTriggers } = require('./vscode/headingCompletionProvider')
 
 const config = new ConfigLoader()
@@ -394,6 +395,8 @@ function activate(context) {
       }
       await checkLinksCommand(config, uri, allUris)
     }),
+
+    vscode.commands.registerCommand('specpress.insertReference', () => insertReference(config)),
 
     vscode.commands.registerCommand('specpress.editSection', () => {
       if (!state.lastContextTarget) return

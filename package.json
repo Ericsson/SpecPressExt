@@ -107,6 +107,10 @@
         "title": "SpecPress: Check Linked Files"
       },
       {
+        "command": "specpress.insertReference",
+        "title": "SpecPress: Insert Reference"
+      },
+      {
         "command": "specpress.preview",
         "title": "SpecPress: Open Preview"
       },
@@ -404,6 +408,11 @@
           "group": "specpress@3"
         },
         {
+          "command": "specpress.insertReference",
+          "when": "editorLangId == markdown",
+          "group": "specpress@3"
+        },
+        {
           "command": "specpress.addComment",
           "when": "editorLangId == markdown || resourceExtname == '.asn'",
           "group": "specpress@4"
@@ -517,6 +526,12 @@
         "command": "specpress.restoreMultiPreview",
         "key": "ctrl+shift+m",
         "mac": "cmd+shift+m"
+      },
+      {
+        "command": "specpress.insertReference",
+        "key": "ctrl+alt+r",
+        "mac": "cmd+alt+r",
+        "when": "editorTextFocus && editorLangId == markdown"
       },
       {
         "command": "specpress.nextChange",

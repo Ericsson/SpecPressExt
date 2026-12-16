@@ -14,6 +14,7 @@ The extension is a thin VS Code integration layer on top of the [specpress](http
 - **DOCX Export** - Exports the selected files/folders as a DOCX document in 3GPP style including appropriate style settings. Supports exporting from local files or from any git commit/branch/tag.
 - **DOCX DIFF** - Generates tracked-changes comparisons between 2-5 versions (commits or local files) with proper author attribution. See [detailed DOCX DIFF documentation](documentation/DOCX-DIFF.md).
 - **Check Linked Files** - Checks that all images, JsonTable files and other files linked from the selected markdown files exist (Explorer context menu "SpecPress: Check Linked Files"; problems are listed in the Problems panel). The check also runs at the start of every HTML or DOCX export and asks whether to export anyway if linked files are missing.
+- **Cross references** - "SpecPress: Insert Reference" (`Ctrl+Alt+R`) inserts a link to any heading, figure or table of the specification, chosen from a list with resolved numbers. The preview and the HTML/DOCX exports show the resolved number as clickable link (see [1.5.9 Section numbering](#159-section-numbering)).
 - **Change Tracking Preview** - Shows tracked changes (insertions/deletions) directly in the live preview by comparing the current version against any git baseline commit.
 - **Specification front page** - Auto-generated specification front page based on meta data provided in a JSON file. It is included when exporting the entire specification in HTML or DOCX format.
 - **CR cover page** - [Auto-generated CR cover page](https://github.com/Ericsson/specpress/blob/main/documentation/CR-Cover-Page.md) based on meta data provided in a JSON file. It may be included instead of the specification front page when exporting to HTML or DOCX.
@@ -267,6 +268,16 @@ Numbering problems are reported as errors in the editor and in the Problems pane
 In the preview, affected headings and captions still show the `E.R.R.O.R` marker, now in red with the explanation as tooltip. Exports keep the marker so that problems remain visible in the output.
 
 Typing `#` at the start of an empty line offers headings with the correct level and placeholder. In a file without heading, this is the file's own heading derived from its path (e.g. `## x.x` or `## x.x Overview` in `05_Arch/01_Overview.md`). Below an existing heading, it is the next section at each level and the first sub-section, e.g. `#### x.x.1.2`, `##### x.x.1.1.1` and `### x.x.2` below `#### x.x.1.1`. If the next number already exists further down (frozen specification), a letter suffix is proposed instead, e.g. `### x.x.1a` between `x.x.1` and `x.x.2`. Typing more `#`s narrows the list to deeper levels.
+
+**Cross references** to headings, figures and tables are links whose fragment is the target's number as written in the target file. Use `x` as link text to get the resolved number:
+
+| Markdown | Rendered |
+|---|---|
+| `[x](03%20Diagrams.md#x.x.1)` | 4.3.1 (heading `### x.x.1 …`) |
+| `[x](03%20Diagrams.md#Figure-x.x.1-2)` | Figure 4.3.1-2 (second figure below heading `x.x.1`) |
+| `[x](#Table-x.x-1)` | Table 4.1-1 (same file) |
+
+Figures and tables are identified by the number of their enclosing heading plus the running number, since caption placeholders such as `x.x.x-1` repeat within a file; the fragment must not contain spaces. Instead of writing such links by hand, use **SpecPress: Insert Reference** (editor context menu or `Ctrl+Alt+R`): choose Heading, Figure or Table, filter the list (shown with resolved numbers) by typing, and press Enter. Selected text becomes the link text. In the preview, clicking a reference jumps to the target or opens the target file; in HTML and DOCX exports it is an internal hyperlink. References whose target does not exist are shown as `E.R.R.O.R` and reported by "SpecPress: Check Linked Files".
 
 Captions are completed the same way: typing `Figure ` or `Table ` at the start of an empty line (or pressing `Ctrl+Space` after a partial keyword such as `Fig`) offers the caption with the placeholder of the nearest numbered heading above and the next running number of that caption type in its section. For example, below `### x.x.1` with one figure already present, `Figure x.x.x-2: ` is proposed (resolved `Figure 5.1.1-2`). Between existing captions, a letter suffix is proposed, e.g. `Table x.x-1a: ` between tables `-1` and `-2`.
 
