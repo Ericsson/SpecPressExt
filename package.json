@@ -135,6 +135,16 @@
         "title": "SpecPress: Disable Change Tracking"
       },
       {
+        "command": "specpress.previousChange",
+        "title": "SpecPress: Go to Previous Change",
+        "icon": "$(arrow-up)"
+      },
+      {
+        "command": "specpress.nextChange",
+        "title": "SpecPress: Go to Next Change",
+        "icon": "$(arrow-down)"
+      },
+      {
         "command": "specpress.addComment",
         "title": "SpecPress: Add Comment",
         "icon": "$(add)"
@@ -216,6 +226,28 @@
       }
     ],
     "menus": {
+      "editor/title": [
+        {
+          "command": "specpress.previousChange",
+          "when": "activeWebviewPanelId == 'specpressPreview' && specpress.changeTrackingActive && !specpress.isMultiFilePreview || activeWebviewPanelId == 'specpressPreview' && specpress.isDiffPreview",
+          "group": "navigation@1"
+        },
+        {
+          "command": "specpress.nextChange",
+          "when": "activeWebviewPanelId == 'specpressPreview' && specpress.changeTrackingActive && !specpress.isMultiFilePreview || activeWebviewPanelId == 'specpressPreview' && specpress.isDiffPreview",
+          "group": "navigation@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "specpress.previousChange",
+          "when": "specpress.changeTrackingActive && !specpress.isMultiFilePreview || specpress.isDiffPreview"
+        },
+        {
+          "command": "specpress.nextChange",
+          "when": "specpress.changeTrackingActive && !specpress.isMultiFilePreview || specpress.isDiffPreview"
+        }
+      ],
       "view/title": [
         {
           "command": "specpress.addComment",
@@ -324,6 +356,16 @@
         {
           "command": "specpress.disableChangeTracking",
           "when": "webviewId == 'specpressPreview' && specpress.changeTrackingActive",
+          "group": "specpress@0"
+        },
+        {
+          "command": "specpress.previousChange",
+          "when": "webviewId == 'specpressPreview' && specpress.changeTrackingActive && !specpress.isMultiFilePreview || webviewId == 'specpressPreview' && specpress.isDiffPreview",
+          "group": "specpress@0"
+        },
+        {
+          "command": "specpress.nextChange",
+          "when": "webviewId == 'specpressPreview' && specpress.changeTrackingActive && !specpress.isMultiFilePreview || webviewId == 'specpressPreview' && specpress.isDiffPreview",
           "group": "specpress@0"
         },
         {
@@ -466,6 +508,16 @@
         "command": "specpress.restoreMultiPreview",
         "key": "ctrl+shift+m",
         "mac": "cmd+shift+m"
+      },
+      {
+        "command": "specpress.nextChange",
+        "key": "alt+f5",
+        "when": "activeWebviewPanelId == 'specpressPreview' && specpress.changeTrackingActive && !specpress.isMultiFilePreview || activeWebviewPanelId == 'specpressPreview' && specpress.isDiffPreview"
+      },
+      {
+        "command": "specpress.previousChange",
+        "key": "shift+alt+f5",
+        "when": "activeWebviewPanelId == 'specpressPreview' && specpress.changeTrackingActive && !specpress.isMultiFilePreview || activeWebviewPanelId == 'specpressPreview' && specpress.isDiffPreview"
       }
     ]
   },

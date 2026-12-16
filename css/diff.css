@@ -55,3 +55,9 @@ del.block {
 .diff-ins-block .diff-label {
   color: #0000CC;
 }
+
+/* Briefly highlights the tracked change jumped to with "Go to Next/Previous Change" */
+.sp-change-flash {
+  outline: 2px solid #f0a000;
+  outline-offset: 2px;
+}

@@ -497,6 +497,10 @@ function activate(context) {
       })
     }),
 
+    // Jump between tracked changes in the preview (toolbar arrows, Alt+F5 / Shift+Alt+F5)
+    vscode.commands.registerCommand('specpress.nextChange', () => previewMgr.gotoChange(1)),
+    vscode.commands.registerCommand('specpress.previousChange', () => previewMgr.gotoChange(-1)),
+
     vscode.commands.registerCommand('specpress.addComment', async () => {
       await addComment(commentMgr, decorationMgr, commentDetailViewProvider, commentTreeProvider, treeView, config)
     }),

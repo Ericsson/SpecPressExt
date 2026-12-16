@@ -151,6 +151,15 @@ class PreviewManager {
           }
           state.panel.webview.postMessage({ type: 'scrollToFile', file: target.file, line })
         }
+        // Continue a change search that had to load more files (see 'noMoreChanges')
+        if (state._changeSeek) {
+          state.panel.webview.postMessage({ type: 'gotoChange', direction: state._changeSeek })
+        }
+      } else if (message.type === 'changeNavigated') {
+        state._changeSeek = null
+        vscode.window.setStatusBarMessage(`SpecPress: tracked change ${message.index} of ${message.total} in the preview`, 3000)
+      } else if (message.type === 'noMoreChanges') {
+        this.handleNoMoreChanges(message)
       } else if (message.type === 'scroll') {
         this.handleScrollMessage(message)
       } else if (message.type === 'loadPrevious') {
@@ -282,6 +291,44 @@ class PreviewManager {
   }
 
   /**
+   * Jumps to the next (direction 1) or previous (direction -1) tracked change in the
+   * preview. In the live preview, the search continues into files outside the rendered
+   * context window by sliding the window (see handleNoMoreChanges).
+   * @param {1|-1} direction
+   */
+  gotoChange(direction) {
+    const state = this.state
+    if (!state.panel) return
+    state._changeSeek = null
+    state.panel.webview.postMessage({ type: 'gotoChange', direction })
+  }
+
+  /**
+   * The webview found no further change in the rendered content. Slides the live
+   * preview's context window in that direction and repeats the search after the reload,
+   * until a change is found or the start/end of the specification is reached.
+   * @param {{direction: number, sourceFile: string|null, sourceLine: number}} message
+   */
+  handleNoMoreChanges(message) {
+    const state = this.state
+    const direction = message.direction > 0 ? 1 : -1
+    const canSlide = !state.isMultiFilePreview && state.currentEditor && state.contextFiles.length &&
+      (direction > 0 ? state.contextEndIdx < state.contextFiles.length - 1 : state.contextStartIdx > 0)
+    if (canSlide) {
+      state._changeSeek = direction
+      vscode.window.setStatusBarMessage('SpecPress: searching for the next tracked change…', 2000)
+      const wasLoading = state._loadingContext
+      this.slideContextWindow(direction > 0 ? 'down' : 'up', message)
+      // A reload already in progress picks up the pending search on webviewReady
+      if (state._loadingContext || wasLoading) return
+    }
+    state._changeSeek = null
+    vscode.window.setStatusBarMessage(direction > 0
+      ? 'SpecPress: no further tracked changes below'
+      : 'SpecPress: no further tracked changes above', 4000)
+  }
+
+  /**
    * Slides the bounded context window one step in the given direction and re-anchors the
    * preview to the current top-of-viewport source line after the reload.
    * @param {'up'|'down'} direction
@@ -397,6 +444,7 @@ class PreviewManager {
     // (which sends a 'focus' message that flips this to false).
     state.lastFocusedIsEditor = true
     vscode.commands.executeCommand('setContext', 'specpress.isMultiFilePreview', false)
+    vscode.commands.executeCommand('setContext', 'specpress.isDiffPreview', false)
 
     // Recreate the panel when localResourceRoots need to change (change tracking
     // toggled, or no panel exists yet). Reuse the existing panel for normal file switches
