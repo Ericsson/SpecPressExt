@@ -28,6 +28,8 @@ const { initializeBandCombinationPane } = require('./vscode/bandcombinations/bcI
 const { SectionDecorationProvider } = require('./vscode/sectionDecorationProvider')
 const { SectionSymbolProvider } = require('./vscode/sectionSymbolProvider')
 const { SectionHoverProvider } = require('./vscode/sectionHoverProvider')
+const { SectionDiagnostics } = require('./vscode/sectionDiagnostics')
+const { HeadingCompletionProvider, TRIGGER_CHARACTERS: HeadingCompletionTriggers } = require('./vscode/headingCompletionProvider')
 
 const config = new ConfigLoader()
 const state = new StateManager()
@@ -257,6 +259,19 @@ function activate(context) {
     vscode.languages.registerHoverProvider(
       { language: 'markdown' },
       new SectionHoverProvider(config)
+    )
+  )
+
+  // Section numbering problems as diagnostics (Problems panel) with quick fixes
+  const sectionDiagnostics = new SectionDiagnostics(config)
+  sectionDiagnostics.register(context)
+
+  // Heading and figure/table caption auto-completion with x-placeholders and numbers
+  context.subscriptions.push(
+    vscode.languages.registerCompletionItemProvider(
+      { language: 'markdown' },
+      new HeadingCompletionProvider(config),
+      ...HeadingCompletionTriggers
     )
   )
 
@@ -813,6 +828,7 @@ function activate(context) {
         if (e.affectsConfiguration('specpress.deriveSectionNumbers') ||
             e.affectsConfiguration('specpress.specificationRootPath')) {
           sectionDecorationProvider.refresh()
+          sectionDiagnostics.refreshAll()
         }
 
         // Refresh BC tree if bandCombinationFolder changed
