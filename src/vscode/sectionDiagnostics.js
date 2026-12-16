@@ -1,6 +1,6 @@
 const vscode = require('vscode')
 const path = require('path')
-const { validateSectionNumbers, findSectionNumberConflicts, collectFiles } = require('specpress')
+const { validateSectionNumbers, findSectionNumberConflicts, collectFiles } = require('../../lib')
 
 /** Diagnostic source shown in the Problems panel. */
 const SOURCE = 'SpecPress'

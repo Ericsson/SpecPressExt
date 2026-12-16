@@ -1,7 +1,7 @@
 const vscode = require('vscode')
 const path = require('path')
 const fs = require('fs')
-const { collectFiles, concatenateFiles, detectCRCoverPage, loadCRCoverPageData } = require('specpress')
+const { collectFiles, concatenateFiles, detectCRCoverPage, loadCRCoverPageData } = require('../../lib')
 const { applyDiff } = require('./diffRenderer')
 
 /**

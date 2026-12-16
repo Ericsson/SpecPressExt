@@ -20,9 +20,14 @@
   ],
   "main": "./src/extension.js",
   "scripts": {
+    "build": "tsc",
+    "postbuild": "node -e \"require('fs').copyFileSync('lib/ran4/package.json','dist/lib/ran4/package.json')\"",
+    "pretest": "npm run build",
     "test": "node scripts/run-tests.js",
-    "test:quick": "node scripts/run-tests.js --quick",
+    "test:quick": "npm run build && node scripts/run-tests.js --quick",
     "test:integration": "node test/integration/run.js",
+    "vscode:prepublish": "npm run build",
+    "package": "vsce package --no-rewrite-relative-links --allow-missing-repository --out vsix/",
     "release": "node scripts/release.js"
   },
   "contributes": {
@@ -518,7 +523,7 @@
     "jsonValidation": [
       {
         "fileMatch": "**/history/CR*.json",
-        "url": "./node_modules/specpress/lib/templates/crCoverPageSchema.json"
+        "url": "./lib/templates/crCoverPageSchema.json"
       }
     ],
     "keybindings": [
@@ -546,7 +551,23 @@
     ]
   },
   "dependencies": {
-    "htmldiff-js": "^1.0.5",
-    "specpress": "^3.4.18"
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "docx": "9.6.1",
+    "htmldiff-js": "1.0.5",
+    "katex": "0.19.0",
+    "markdown-it": "14.3.3",
+    "markdown-it-emoji": "2.0.2",
+    "markdown-it-sub": "2.0.0",
+    "markdown-it-sup": "2.0.0",
+    "markdown-it-task-lists": "2.1.1",
+    "markdown-it-texmath": "1.0.0",
+    "mathml2omml": "0.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.21",
+    "@vscode/vsce": "4.1.1",
+    "tsx": "4.22.4",
+    "typescript": "5.9.3"
   }
 }

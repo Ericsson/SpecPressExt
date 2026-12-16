@@ -1,6 +1,6 @@
 const vscode = require('vscode')
 const path = require('path')
-const { getRepoRoot, exportHtml: exportHtmlCore, collectFiles, collectFilesFromCommit, formatExportMessage } = require('specpress')
+const { getRepoRoot, exportHtml: exportHtmlCore, collectFiles, collectFilesFromCommit, formatExportMessage } = require('../../lib')
 const { pickVersions, pickDiffSectionScope, collectFilesFromUris, collectFilesFromCommitUris, formatExportTimestamp, showExportNotification, warnIfMscgenMissing } = require('./helpers')
 const { selectCoverPage } = require('./coverPageSelector')
 const { confirmLinksBeforeExport } = require('./linkCheck')

@@ -1,6 +1,6 @@
 const vscode = require('vscode')
 const path = require('path')
-const { detectCRCoverPage, loadCRCoverPageData } = require('specpress')
+const { detectCRCoverPage, loadCRCoverPageData } = require('../../lib')
 /**
  * Prompts the user to select a cover page type for export.
  * Detects available options (CR cover page, standard front page) and presents them.

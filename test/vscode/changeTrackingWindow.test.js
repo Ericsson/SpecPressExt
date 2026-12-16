@@ -28,7 +28,7 @@ Module._resolveFilename = function (request, ...args) {
 }
 require.cache['vscode'] = { id: 'vscode', filename: 'vscode', loaded: true, exports: {} }
 
-const { Md2Html, concatenateFiles, collectFiles, createLocalResolver, createCommitResolver } = require('specpress')
+const { Md2Html, concatenateFiles, collectFiles, createLocalResolver, createCommitResolver } = require('../../lib')
 const { applyDiff } = require('../../src/vscode/diffRenderer')
 
 // ── Helpers ──

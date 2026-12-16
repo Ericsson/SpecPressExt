@@ -4,7 +4,7 @@ const fs = require('fs')
 const MarkdownIt = require('markdown-it')
 const texmath = require('markdown-it-texmath')
 const katex = require('katex')
-const { buildSpanMap, normalizeJsonTable, preprocessLatex, useSpecPressMarkdown } = require('specpress')
+const { buildSpanMap, normalizeJsonTable, preprocessLatex, useSpecPressMarkdown } = require('../../lib')
 
 /**
  * Custom editor provider for JsonTable files.
@@ -166,7 +166,7 @@ class JsonTableEditorProvider {
     const columns = data.columns || []
     const rows = data.rows || []
     const katexCss = fs.readFileSync(require.resolve('katex/dist/katex.min.css'), 'utf8')
-    const specCss = fs.readFileSync(require.resolve('specpress/lib/css/3gpp.css'), 'utf8')
+    const specCss = fs.readFileSync(require.resolve('../../lib/css/3gpp.css'), 'utf8')
 
     const headerCells = columns.map((col, c) => {
       const moa = col.mergeOnAbsence || 'no'

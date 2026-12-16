@@ -1,7 +1,7 @@
 const vscode = require('vscode')
 const path = require('path')
 const fs = require('fs')
-const { Md2Html, renderCRCoverPageHTML, createLocalResolver } = require('specpress')
+const { Md2Html, renderCRCoverPageHTML, createLocalResolver } = require('../../lib')
 const { buildFileContext, buildContextPreview } = require('./contextPreviewBuilder')
 const { previewMultiple } = require('./multiFilePreviewBuilder')
 const { applyDiff } = require('./diffRenderer')

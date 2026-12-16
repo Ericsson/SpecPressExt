@@ -2,11 +2,26 @@
 .amazonq
 .github
 .gitignore
+.gitattributes
+
+# Development only: tests, dev/release scripts, CI templates, TypeScript config
 test/
-scripts/run-tests.js
-co-develop.cmd
+scripts/
+ci_templates/
+tsconfig.json
+public/
+output/
+test-output/
+test-scripts/
+*.log
 
 *.vsix
+vsix/
+
+# SpecPress library: TypeScript sources are shipped compiled in dist/lib/ran4
+lib/ran4/**/*.ts
+dist/test/
+dist/**/*.map
 
 # Images are loaded from GitHub via absolute URLs in README; only logo.png is needed
 images/
@@ -32,12 +47,6 @@ node_modules/**/docs/
 node_modules/**/doc/
 node_modules/**/example/
 node_modules/**/examples/
-
-# Specpress: only lib/ is needed at runtime
-node_modules/specpress/src/
-node_modules/specpress/tests/
-node_modules/specpress/index.mjs
-node_modules/specpress/node_modules/
 
 # KaTeX: exclude font files not needed (we embed CSS only)
 node_modules/katex/cli.js

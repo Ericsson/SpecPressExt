@@ -1,6 +1,6 @@
 const vscode = require('vscode')
 const path = require('path')
-const { collectFiles, concatenateFiles, collectFilesFromCommit, createLocalResolver, createCommitResolver, diffHtml } = require('specpress')
+const { collectFiles, concatenateFiles, collectFilesFromCommit, createLocalResolver, createCommitResolver, diffHtml } = require('../../lib')
 const { insertOmittedMarkers, resolveRepoRootForSpec } = require('./helpers')
 
 /**

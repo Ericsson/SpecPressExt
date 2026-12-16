@@ -1,5 +1,5 @@
 const vscode = require('vscode')
-const { suggestHeadings, suggestCaptions } = require('specpress')
+const { suggestHeadings, suggestCaptions } = require('../../lib')
 
 /** Text before the cursor that triggers heading suggestions: only `#` characters. */
 const HASHES_BEFORE_CURSOR_RE = /^(\s{0,3})(#{1,6})$/

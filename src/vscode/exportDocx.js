@@ -1,7 +1,7 @@
 const vscode = require('vscode')
 const fs = require('fs')
 const path = require('path')
-const { getRepoRoot, createCommitResolver, cleanupDiagramCache, collectFiles, concatenateFiles, formatExportMessage, Md2Docx, ensureMermaidBundle, mergeDocxVersions, detectBackends, omitUnchangedSections, loadCRCoverPageData } = require('specpress')
+const { getRepoRoot, createCommitResolver, cleanupDiagramCache, collectFiles, concatenateFiles, formatExportMessage, Md2Docx, ensureMermaidBundle, mergeDocxVersions, detectBackends, omitUnchangedSections, loadCRCoverPageData } = require('../../lib')
 const { pickVersions, pickDiffSectionScope, collectFilesFromUris, collectFilesFromCommitUris, insertOmittedMarkers, makeMermaidRenderer, formatExportTimestamp, showExportNotification, generateCRFilename, warnIfMscgenMissing } = require('./helpers')
 const { selectCoverPage } = require('./coverPageSelector')
 const { confirmLinksBeforeExport } = require('./linkCheck')
@@ -307,7 +307,7 @@ async function exportCRCoverOnly(state, config, context, crFilePath) {
     await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Notification, title: 'Exporting CR cover page DOCX...', cancellable: false },
       async () => {
-        const { exportCRCoverPageDocx } = require('specpress')
+        const { exportCRCoverPageDocx } = require('../../lib')
         await exportCRCoverPageDocx(crFilePath, saveUri.fsPath)
       }
     )

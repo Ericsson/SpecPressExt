@@ -89,7 +89,7 @@ class ConfigLoader {
     }
 
     if (!baseCss) {
-      baseCss = fs.readFileSync(require.resolve('specpress/lib/css/3gpp.css'), 'utf8')
+      baseCss = fs.readFileSync(require.resolve('../../lib/css/3gpp.css'), 'utf8')
     }
 
     // Append diff CSS (inert unless change tracking injects <ins>/<del> markup)
@@ -118,7 +118,7 @@ class ConfigLoader {
       }
     }
 
-    this._mermaidConfig = fs.readFileSync(require.resolve('specpress/lib/css/mermaid-config.json'), 'utf8')
+    this._mermaidConfig = fs.readFileSync(require.resolve('../../lib/css/mermaid-config.json'), 'utf8')
     return this._mermaidConfig
   }
 

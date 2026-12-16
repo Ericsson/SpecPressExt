@@ -8,7 +8,7 @@ const { PreviewManager } = require('./vscode/previewManager')
 const { exportHtml } = require('./vscode/exportHtml')
 const { exportDocx } = require('./vscode/exportDocx')
 const { NOT_CONFIGURED_MSG, pickCommit, pickVersions } = require('./vscode/helpers')
-const { getRepoRoot, createCommitResolver, cleanupDiagramCache } = require('specpress')
+const { getRepoRoot, createCommitResolver, cleanupDiagramCache } = require('../lib')
 
 const _cleanupTimers = new Map()
 const { JsonTableEditorProvider } = require('./vscode/jsonTableEditor')

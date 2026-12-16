@@ -76,7 +76,7 @@ async function bcNormalize() {
 
   try {
     // Load and normalize using specpress RAN4 validator
-    const { normalizeJsonFile } = await import('specpress/lib/ran4/Utils.js')
+    const { normalizeJsonFile } = await import('../../../dist/lib/ran4/Utils.js')
 
     const absPath = await normalizeJsonFile(filePath)
 

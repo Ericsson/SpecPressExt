@@ -1,5 +1,5 @@
 const path = require('path')
-const { concatenateFiles, diffHtml, selectBaselineWindow } = require('specpress')
+const { concatenateFiles, diffHtml, selectBaselineWindow } = require('../../lib')
 
 /** Normalised map key for a file path (separators and case). */
 const normalizePath = (p) => path.normalize(p).replace(/\\/g, '/').toLowerCase()

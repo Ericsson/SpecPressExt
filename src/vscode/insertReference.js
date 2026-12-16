@@ -1,7 +1,7 @@
 const vscode = require('vscode')
 const fs = require('fs')
 const path = require('path')
-const { collectReferenceTargets, buildReferenceLink } = require('specpress')
+const { collectReferenceTargets, buildReferenceLink } = require('../../lib')
 
 const KINDS = [
   { kind: 'heading', label: '$(list-tree) Heading', noun: 'headings' },

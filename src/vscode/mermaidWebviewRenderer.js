@@ -1,6 +1,6 @@
 const vscode = require('vscode')
 const path = require('path')
-const { buildMermaidPageScript } = require('specpress')
+const { buildMermaidPageScript } = require('../../lib')
 
 /**
  * Renders mermaid diagrams via a hidden VS Code webview panel.

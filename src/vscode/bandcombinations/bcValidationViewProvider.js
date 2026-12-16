@@ -68,9 +68,9 @@ class BcValidationViewProvider {
       async (progress) => {
         try {
           progress.report({ message: 'Loading validator...' })
-          const { loadAndValidateAll } = await import('specpress/lib/ran4/ValidateData.js')
-          const { logger } = await import('specpress/lib/ran4/Logger.js')
-          const { jsonReadLimits } = await import('specpress/lib/ran4/JsonTools.js')
+          const { loadAndValidateAll } = await import('../../../dist/lib/ran4/ValidateData.js')
+          const { logger } = await import('../../../dist/lib/ran4/Logger.js')
+          const { jsonReadLimits } = await import('../../../dist/lib/ran4/JsonTools.js')
 
           progress.report({ message: 'Opening log file...' })
           await logger.openFile(logPath)
@@ -82,8 +82,8 @@ class BcValidationViewProvider {
 
           let result
           if (scope === 'bands') {
-            const { RAN4DataHandler } = await import('specpress/lib/ran4/RAN4DataHandler.js')
-            const { LoadSchema } = await import('specpress/lib/ran4/JsonTools.js')
+            const { RAN4DataHandler } = await import('../../../dist/lib/ran4/RAN4DataHandler.js')
+            const { LoadSchema } = await import('../../../dist/lib/ran4/JsonTools.js')
             const db = new RAN4DataHandler()
 
             let schemaBand = null
@@ -95,8 +95,8 @@ class BcValidationViewProvider {
             const exitCode = (r1.contentErrors > 0 ? 1 : 0) | (r1.schemaErrors > 0 ? 2 : 0)
             result = { exitCode }
           } else if (scope === 'bands+ca') {
-            const { RAN4DataHandler } = await import('specpress/lib/ran4/RAN4DataHandler.js')
-            const { LoadSchema } = await import('specpress/lib/ran4/JsonTools.js')
+            const { RAN4DataHandler } = await import('../../../dist/lib/ran4/RAN4DataHandler.js')
+            const { LoadSchema } = await import('../../../dist/lib/ran4/JsonTools.js')
             const db = new RAN4DataHandler()
 
             let schemaBand = null

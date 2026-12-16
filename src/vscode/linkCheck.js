@@ -1,6 +1,6 @@
 const vscode = require('vscode')
 const path = require('path')
-const { checkLinks, createCommitResolver } = require('specpress')
+const { checkLinks, createCommitResolver } = require('../../lib')
 const { collectFilesFromUris, collectFilesFromCommitUris } = require('./helpers')
 
 /** Diagnostic source shown in the Problems panel. */
