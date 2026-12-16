@@ -4,6 +4,7 @@ const path = require('path')
 const { getRepoRoot, createCommitResolver, cleanupDiagramCache, collectFiles, concatenateFiles, formatExportMessage, Md2Docx, ensureMermaidBundle, mergeDocxVersions, detectBackends, omitUnchangedSections, loadCRCoverPageData } = require('specpress')
 const { pickVersions, pickDiffSectionScope, collectFilesFromUris, collectFilesFromCommitUris, insertOmittedMarkers, makeMermaidRenderer, formatExportTimestamp, showExportNotification, generateCRFilename, warnIfMscgenMissing } = require('./helpers')
 const { selectCoverPage } = require('./coverPageSelector')
+const { confirmLinksBeforeExport } = require('./linkCheck')
 
 const DEBUG_MODE = false
 
@@ -95,6 +96,10 @@ async function exportDocx(state, config, context, uri, allUris) {
     if (scope === null) return
     onlyChanged = scope
   }
+
+  // Missing linked files (images, JsonTables, ...) would make the export incomplete
+  const checkVersions = versions.map(v => ({ commit: v.commitInput || null, label: v.label }))
+  if (!await confirmLinksBeforeExport({ config, uris, repoRoot, versions: checkVersions })) return
 
   // Build default filename
   const ts = formatExportTimestamp()

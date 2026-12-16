@@ -29,6 +29,7 @@ const { SectionDecorationProvider } = require('./vscode/sectionDecorationProvide
 const { SectionSymbolProvider } = require('./vscode/sectionSymbolProvider')
 const { SectionHoverProvider } = require('./vscode/sectionHoverProvider')
 const { SectionDiagnostics } = require('./vscode/sectionDiagnostics')
+const { checkLinksCommand } = require('./vscode/linkCheck')
 const { HeadingCompletionProvider, TRIGGER_CHARACTERS: HeadingCompletionTriggers } = require('./vscode/headingCompletionProvider')
 
 const config = new ConfigLoader()
@@ -384,6 +385,14 @@ function activate(context) {
         return
       }
       await exportHtml(state, config, extensionDir, uri, allUris)
+    }),
+
+    vscode.commands.registerCommand('specpress.checkLinks', async (uri, allUris) => {
+      if (!config.resolveSpecRoots().length) {
+        vscode.window.showWarningMessage(NOT_CONFIGURED_MSG)
+        return
+      }
+      await checkLinksCommand(config, uri, allUris)
     }),
 
     vscode.commands.registerCommand('specpress.editSection', () => {

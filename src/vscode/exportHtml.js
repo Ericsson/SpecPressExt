@@ -3,9 +3,10 @@ const path = require('path')
 const { getRepoRoot, exportHtml: exportHtmlCore, collectFiles, collectFilesFromCommit, formatExportMessage } = require('specpress')
 const { pickVersions, pickDiffSectionScope, collectFilesFromUris, collectFilesFromCommitUris, formatExportTimestamp, showExportNotification, warnIfMscgenMissing } = require('./helpers')
 const { selectCoverPage } = require('./coverPageSelector')
+const { confirmLinksBeforeExport } = require('./linkCheck')
 
 /**
- * Handles the "Export Selected to HTML" command from the explorer context menu.
+ * Handles the "Export as HTML" command from the explorer context menu.
  * Supports exporting a single version or a diff between two versions.
  * All file I/O and rendering is delegated to specpress exportHtml().
  */
@@ -64,6 +65,11 @@ async function exportHtml(state, config, extensionDir, uri, allUris) {
     if (scope === null) return
     onlyChanged = scope
   }
+
+  // Missing linked files (images, JsonTables, ...) would make the export incomplete
+  const checkVersions = [{ commit: commitInput, label: shortHash || 'local' }]
+  if (isDiff) checkVersions.push({ commit: compareCommit === 'local' ? null : compareCommit, label: compareShortHash || 'local' })
+  if (!await confirmLinksBeforeExport({ config, uris, repoRoot, versions: checkVersions })) return
 
   const frontPageData = coverPageChoice.type === 'standard' ? coverPageChoice.frontPage : null
   const crCoverPageData = coverPageChoice.type === 'cr' ? coverPageChoice.crData : null

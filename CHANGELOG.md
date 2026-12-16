@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Check linked files** — New Explorer context menu entry "SpecPress: Check Linked Files" (above the export entries) checks that all images, JsonTable files and other files linked from the selected markdown files exist; problems are listed in the Problems panel. The same check runs at the start of every HTML and DOCX export (for each exported version, also git commits); if linked files are missing or invalid, a dialog lists them and asks whether to export anyway (via specpress `checkLinks`).
 - **Section numbering diagnostics** — Numbering problems that the preview marks with `E.R.R.O.R` are now also shown as errors in the editor and the Problems panel with an explanation, e.g. *"Heading level '###' (3) does not match the level of section number 'x.x.x.1' (4)"*. Quick fixes correct heading levels, placeholder depths and manually written section numbers. Sibling files/folders with the same section number (e.g. a file left next to the folder it was split into) are reported as well.
 - **Error tooltips in the preview** — Headings and captions with numbering errors are shown in red with the explanation as tooltip.
 - **Heading auto-completion** — Typing `#` at the start of an empty line in a spec file offers headings with the correct level and x-placeholder: the file's own heading (e.g. `## x.x` in `05_Arch/01_Overview.md`) or the next sibling / first sub-section of the heading above (e.g. `### x.x.2`, `#### x.x.1.1`). Between existing sections, a letter suffix is proposed (`### x.x.1a`).
@@ -20,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Shorter Explorer menu titles** — "SpecPress: Export Selected to DOCX" / "… to HTML" are now "SpecPress: Export as DOCX" / "SpecPress: Export as HTML"; "SpecPress: Check Linked Files" is listed above them.
 - **No more question about omitted-section placeholders in DOCX DIFF exports** — Placeholders are now always inserted where parts of the specification are left out, unless the entire specification root is exported (same rule as for single-version exports and HTML diffs).
 
 ### Fixed

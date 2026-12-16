@@ -96,11 +96,15 @@
       },
       {
         "command": "specpress.exportSelectedAsDocx",
-        "title": "SpecPress: Export Selected to DOCX"
+        "title": "SpecPress: Export as DOCX"
       },
       {
         "command": "specpress.exportSelectedAsHtml",
-        "title": "SpecPress: Export Selected to HTML"
+        "title": "SpecPress: Export as HTML"
+      },
+      {
+        "command": "specpress.checkLinks",
+        "title": "SpecPress: Check Linked Files"
       },
       {
         "command": "specpress.preview",
@@ -324,27 +328,32 @@
           "group": "specpress@1"
         },
         {
-          "command": "specpress.exportSelectedAsDocx",
+          "command": "specpress.checkLinks",
+          "when": "explorerResourceIsFolder || resourceExtname == '.md' || resourceExtname == '.markdown'",
           "group": "specpress@2"
         },
         {
-          "command": "specpress.exportSelectedAsHtml",
+          "command": "specpress.exportSelectedAsDocx",
           "group": "specpress@3"
+        },
+        {
+          "command": "specpress.exportSelectedAsHtml",
+          "group": "specpress@4"
         },
         {
           "command": "specpress.openJsonTableEditor",
           "when": "resourceExtname == '.json'",
-          "group": "specpress@4"
+          "group": "specpress@5"
         },
         {
           "command": "specpress.openBcPreview",
           "when": "resourceExtname == '.json' && resourceFilename =~ /^(CA_|DC_).*\\.json$/",
-          "group": "specpress@5"
+          "group": "specpress@6"
         },
         {
           "command": "specpress.bcNormalize",
           "when": "resourceExtname == '.json' && resourceFilename =~ /^(CA_|DC_).*\\.json$/",
-          "group": "specpress@6"
+          "group": "specpress@7"
         }
       ],
       "webview/context": [

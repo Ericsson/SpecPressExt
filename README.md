@@ -13,6 +13,7 @@ The extension is a thin VS Code integration layer on top of the [specpress](http
 - **HTML Export** - Export current preview or the selected files/folders to a standalone HTML file with a media directory containing all images. Supports exporting from local files or from any git commit/branch/tag. Supports exporting a tracked-changes HTML diff between two versions.
 - **DOCX Export** - Exports the selected files/folders as a DOCX document in 3GPP style including appropriate style settings. Supports exporting from local files or from any git commit/branch/tag.
 - **DOCX DIFF** - Generates tracked-changes comparisons between 2-5 versions (commits or local files) with proper author attribution. See [detailed DOCX DIFF documentation](documentation/DOCX-DIFF.md).
+- **Check Linked Files** - Checks that all images, JsonTable files and other files linked from the selected markdown files exist (Explorer context menu "SpecPress: Check Linked Files"; problems are listed in the Problems panel). The check also runs at the start of every HTML or DOCX export and asks whether to export anyway if linked files are missing.
 - **Change Tracking Preview** - Shows tracked changes (insertions/deletions) directly in the live preview by comparing the current version against any git baseline commit.
 - **Specification front page** - Auto-generated specification front page based on meta data provided in a JSON file. It is included when exporting the entire specification in HTML or DOCX format.
 - **CR cover page** - [Auto-generated CR cover page](https://github.com/Ericsson/specpress/blob/main/documentation/CR-Cover-Page.md) based on meta data provided in a JSON file. It may be included instead of the specification front page when exporting to HTML or DOCX.
@@ -148,7 +149,7 @@ Figure 1.5.3-1: Live preview of ASN.1 files
 
 ### 1.5.4 HTML export
 
-To export an HTML version, select one or more files and/or folders in the VS-Code explorer pane. Right-click and choose "**Export Selected to HTML**". The extension then guides you through the following steps:
+To export an HTML version, select one or more files and/or folders in the VS-Code explorer pane. Right-click and choose "**SpecPress: Export as HTML**". The extension then guides you through the following steps:
 
 1. **Version selection** — A searchable commit picker appears. Choose "Local files (current workspace)" to export the current working copy, or select a specific commit/branch/tag.
 
@@ -164,7 +165,7 @@ The HTML file can be shared and opened in a browser.
 
 ### 1.5.5 DOCX export
 
-To export a DOCX version, select one or more files and/or folders in the VS-Code explorer pane. Right-click and choose "**Export Selected to DOCX**". The extension then guides you through the following steps:
+To export a DOCX version, select one or more files and/or folders in the VS-Code explorer pane. Right-click and choose "**SpecPress: Export as DOCX**". The extension then guides you through the following steps:
 
 1. **Version selection** — A searchable commit picker appears showing the 200 most recent git commits. Choose "Local files (current workspace)" to export the current working copy, or select a specific commit/branch/tag to export an older version. You can type to filter by commit message, hash, or ref name.
 
@@ -185,7 +186,7 @@ You can export just a CR cover page without specification content:
 
 1. Navigate to `spec/history/` folder
 2. Right-click on a CR JSON file (e.g., `CR1234.json` or `CRxxxx.json`)
-3. Select "Export Selected to DOCX"
+3. Select "SpecPress: Export as DOCX"
 4. The extension exports only the CR cover page as a DOCX file
 
 ![DOCX file in MS-Word](https://raw.githubusercontent.com/Ericsson/SpecPressExt/main/images/06_docx_file_in_MS-Word.png)
