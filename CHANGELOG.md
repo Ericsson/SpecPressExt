@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **NOTE or Editor's Note between nested bullets was indented too far in the preview and HTML export** — A paragraph that is indented only to keep the following bullets nested (e.g. a NOTE between `2>` bullets) is now shown at body level, as in DOCX (via specpress). This requires the built-in stylesheet or a custom `specpress.cssFile` with the corresponding `p[data-list-depth]` rules. A NOTE written at column 0 between nested bullets (e.g. between `3>` and `4>`) no longer turns the following bullets into a code block.
 - **Exporting a single CR JSON file to DOCX failed** with "loadCRCoverPageData is not defined" (missing import).
 - **Change tracking marked whole files as deleted and re-added** when the live preview's context window spanned folders of different depths (baseline files were concatenated in the wrong order; fixed in specpress).
 - **Change tracking corrupted the preview after a JsonTable link mentioned in inline code** — e.g. ``a link like `[JsonTable](assets/JsonTable.json)` ``. The baseline markdown was searched textually for such links and the JSON was pasted in as a code fence, even inside inline code, which showed the JSON as a large deletion and garbled the following sections. The textual replacement is removed; the baseline table is now read from the baseline version by specpress itself, so changes to linked JSON tables are tracked as well.
