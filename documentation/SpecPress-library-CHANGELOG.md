@@ -64,7 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Code fence color scheme (HTML and DOCX)** — Fenced code blocks (the `PL` DOCX style and the HTML `pre`/`code` rules) switched from a dark-grey background with light foreground to a light-grey (10%, `#E6E6E6`) background with black foreground, matching the printed 3GPP look. ASN.1 syntax highlighting (`.asn-keyword`, `.asn-comment`, `.asn-type`, `.asn-field` in CSS; the corresponding `TextRun` colors in `lib/md2docx/handlers/asnHandler.js`) was recolored to match the palette defined by eASN.1's RTF clipboard export (`RTF_COLORS` in `richCopy.ts`), keeping ASN.1 coloring consistent between SpecPress output and text pasted from the eASN.1 extension.
+- **Code fence color scheme (HTML and DOCX)** — Fenced code blocks (the `PL` DOCX style and the HTML `pre`/`code` rules) switched from a dark-grey background with light foreground to a light-grey (10%, `#E6E6E6`) background with black foreground, matching the printed 3GPP look. ASN.1 syntax highlighting (`.asn-keyword`, `.asn-comment`, `.asn-type`, `.asn-field` in CSS; the corresponding `TextRun` colors in `lib/md2docx/handlers/asnHandler.js`) was recolored to a palette that suits the light background.
 
 ### Fixed
 

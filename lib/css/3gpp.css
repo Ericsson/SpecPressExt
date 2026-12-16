@@ -238,7 +238,7 @@ p.table-note {
 tr:nth-child(even) {background: #FFF}
 tr:nth-child(odd) {background: #FFF}
 
-/* ASN.1 Syntax Highlighting — matches eASN.1's RTF export palette (RTF_COLORS) */
+/* ASN.1 Syntax Highlighting (same palette as the DOCX export in asnHandler.js) */
 .asn-keyword {
   color: #a929d4;
   font-weight: bold;
