@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Section numbering diagnostics** — Numbering problems that the preview marks with `E.R.R.O.R` are now also shown as errors in the editor and the Problems panel with an explanation, e.g. *"Heading level '###' (3) does not match the level of section number 'x.x.x.1' (4)"*. Quick fixes correct heading levels, placeholder depths and manually written section numbers. Sibling files/folders with the same section number (e.g. a file left next to the folder it was split into) are reported as well.
+- **Error tooltips in the preview** — Headings and captions with numbering errors are shown in red with the explanation as tooltip.
+- **Heading auto-completion** — Typing `#` at the start of an empty line in a spec file offers headings with the correct level and x-placeholder: the file's own heading (e.g. `## x.x` in `05_Arch/01_Overview.md`) or the next sibling / first sub-section of the heading above (e.g. `### x.x.2`, `#### x.x.1.1`). Between existing sections, a letter suffix is proposed (`### x.x.1a`).
+- **Caption auto-completion** — Typing `Figure ` or `Table ` at the start of an empty line (or `Ctrl+Space` after a partial keyword) offers the caption number: the x-placeholder of the nearest numbered heading above and the next running number of that caption type in its section, e.g. `Figure x.x.x-2: ` below `### x.x.1`. Between existing captions, a letter suffix is proposed (`Table x.x-1a: `).
+- **Letter-suffixed section numbers** (`05_Arch/01a_Title.md` → `5.1a`) for sections inserted after the freeze, via specpress.
+- **Go to next/previous tracked change** — Arrow buttons in the preview's title bar (also `Alt+F5` / `Shift+Alt+F5` and the preview's context menu) jump between tracked changes in the live preview with change tracking and in static version comparisons. The change is highlighted briefly and its position ("change 3 of 12") is shown in the status bar. In the live preview, the search continues into files beyond the rendered part by loading them.
+- **DIFF export of only the changed sections** — DOCX DIFF and HTML diff exports ask whether to include *Only changed sections* or *All selected sections*. With the first option, every (sub-)section that is identical in all selected versions is replaced by "=== unmodified sections omitted ===", so exporting the whole specification root yields just the changed sub-sections with placeholders before, between and after them. Sections whose heading number changed (renumbering) count as changed.
+
+### Changed
+
+- **No more question about omitted-section placeholders in DOCX DIFF exports** — Placeholders are now always inserted where parts of the specification are left out, unless the entire specification root is exported (same rule as for single-version exports and HTML diffs).
+
+### Fixed
+
+- **Exporting a single CR JSON file to DOCX failed** with "loadCRCoverPageData is not defined" (missing import).
+- **Change tracking marked whole files as deleted and re-added** when the live preview's context window spanned folders of different depths (baseline files were concatenated in the wrong order; fixed in specpress).
+- **Change tracking corrupted the preview after a JsonTable link mentioned in inline code** — e.g. ``a link like `[JsonTable](assets/JsonTable.json)` ``. The baseline markdown was searched textually for such links and the JSON was pasted in as a code fence, even inside inline code, which showed the JSON as a large deletion and garbled the following sections. The textual replacement is removed; the baseline table is now read from the baseline version by specpress itself, so changes to linked JSON tables are tracked as well.
+- **Change tracking showed many false changes after files were added, removed, renamed or split** — Tracked changes are now computed section by section (sections matched by their headings, see specpress), and the live preview selects the baseline range by document position and extends it to the window's first/last headings instead of filtering baseline files by the window's first and last file names. Splitting a file into a folder of files, renaming or reordering files, and renumbering now only show the actual edits (and changed numbers). Unchanged sections keep their source line mapping, so scroll sync stays precise with change tracking enabled.
+
 ## [0.7.13] - 2026-10-19
 
 ### Changed

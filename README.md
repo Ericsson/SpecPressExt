@@ -203,8 +203,10 @@ The "**Compare as DOCX**" function generates a tracked-changes comparison betwee
 2. Right-click → "**Compare as DOCX**"
 3. Select versions (2-5 commits or local files)
 4. Enter author names for each transition (smart defaults provided)
-5. Choose omitted section markers (Yes/No)
+5. Choose the sections to include: **Only changed sections** or **All selected sections**
 6. Save with auto-generated filename
+
+Placeholders ("=== unmodified sections omitted ===") are inserted automatically wherever content is left out, unless the entire specification root is exported. With **Only changed sections**, every (sub-)section that is identical in all versions is left out, e.g. when 3 of 5 sub-sections in 2 files were changed and the whole specification root is selected, only those 3 sub-sections are exported, with placeholders before, between and after them. Sections are matched between versions by their headings, so renamed, moved or split files do not cause unchanged sections to be included. The same choice is offered for an HTML export of two versions (HTML diff).
 
 **Key Features:**
 - Compare 2-5 versions in a single operation
@@ -231,6 +233,10 @@ The preview title changes to 'Preview (changes)' while change tracking is active
 
 To disable change tracking, right-click the preview and choose '**SpecPress: Disable Change Tracking**'. The preview returns to its normal rendering.
 
+While tracked changes are shown (live preview with change tracking, or a static multi-file preview comparing two versions), the arrow buttons in the preview's title bar jump to the previous/next change (also `Shift+Alt+F5` / `Alt+F5` while the preview has focus, or via the preview's context menu). The change is placed in the upper third of the preview and briefly highlighted; the status bar shows its position (e.g. "tracked change 3 of 12 in the preview"). In the live preview, the search continues beyond the currently rendered files: if there is no further change in the rendered part, the preview loads the following (or preceding) files and searches on until a change is found or the end (start) of the specification is reached.
+
+Changes are compared section by section: sections are matched between the two versions by their resolved heading (number and title), and only matched sections are compared word by word. This keeps the tracked changes limited to real edits when files are renamed, added, removed, reordered or split into a folder of files (e.g. one file per subsection), because the headings stay the same. A changed heading number (renumbering before the freeze) is shown as a tracked change of the number only. In the live preview, the baseline is taken from the corresponding range of the baseline version, extended outwards until the first and last headings of the preview window are found, so content shifted by renumbering is still matched; baseline sections that belong outside the window are not shown as deleted.
+
 ### 1.5.8 3GPP style rendering
 
 The specpress library performs extensive 3GPP-style rendering of markdown content (bullet styles, figure/table captions, NOTE/EXAMPLE/Editor's Note paragraphs, ASN.1 syntax highlighting, LaTeX equations, Annex headings, hyperlinks, JsonTable, etc.).
@@ -246,6 +252,22 @@ Figure 1.5.8-1: Screenshot of a JsonTable in VS-Code
 Section numbering is a core feature of the specpress library. It derives section numbers automatically from the folder and file hierarchy using x-placeholders in headings and captions. Enable it by setting `specpress.deriveSectionNumbers` to `true`.
 
 For full documentation of the section numbering rules (folder/file structure, x-placeholders, auto-generated headings), see the [specpress README](https://github.com/Ericsson/specpress#section-numbering).
+
+Numbering problems are reported as errors in the editor and in the Problems panel, e.g. *"Heading level '###' (3) does not match the level of section number 'x.x.x.1' (4). Use '####'."* Where the correction is unambiguous, a quick fix (`Ctrl+.`) is offered. Detected problems:
+
+- heading level (`###`) not matching the level of its section number,
+- x-placeholder with the wrong number of `x` components for the file's derived section number,
+- heading above the file's level, or a second heading at the file's level,
+- manually written section numbers (quick fix converts them to a placeholder),
+- placeholders in files whose path provides no section number,
+- caption placeholders (`Table x.x-1`) not matching the current section,
+- sibling files or folders deriving the same section number (e.g. a file left next to the folder it was split into).
+
+In the preview, affected headings and captions still show the `E.R.R.O.R` marker, now in red with the explanation as tooltip. Exports keep the marker so that problems remain visible in the output.
+
+Typing `#` at the start of an empty line offers headings with the correct level and placeholder. In a file without heading, this is the file's own heading derived from its path (e.g. `## x.x` or `## x.x Overview` in `05_Arch/01_Overview.md`). Below an existing heading, it is the next section at each level and the first sub-section, e.g. `#### x.x.1.2`, `##### x.x.1.1.1` and `### x.x.2` below `#### x.x.1.1`. If the next number already exists further down (frozen specification), a letter suffix is proposed instead, e.g. `### x.x.1a` between `x.x.1` and `x.x.2`. Typing more `#`s narrows the list to deeper levels.
+
+Captions are completed the same way: typing `Figure ` or `Table ` at the start of an empty line (or pressing `Ctrl+Space` after a partial keyword such as `Fig`) offers the caption with the placeholder of the nearest numbered heading above and the next running number of that caption type in its section. For example, below `### x.x.1` with one figure already present, `Figure x.x.x-2: ` is proposed (resolved `Figure 5.1.1-2`). Between existing captions, a letter suffix is proposed, e.g. `Table x.x-1a: ` between tables `-1` and `-2`.
 
 ### 1.5.10 Mermaid diagram caching
 
