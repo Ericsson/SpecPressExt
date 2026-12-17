@@ -45,7 +45,7 @@ async function showExportNotification(message, folderPath, filePath) {
  *
  * The resolver's rootDir must cover both the spec tree and the "cached/" diagram
  * directory, which specpress always places as a *sibling* of the spec root (see
- * svgCacheDir in specpress/lib/common/diagramCache.js) — regardless of git. When the
+ * svgCacheDir in lib/common/diagramCache.js) — regardless of git. When the
  * folder is a git repository, the actual repo root (via `git rev-parse --show-toplevel`)
  * almost always covers that sibling directory too, since the spec root is normally a
  * subfolder of the repo. But without git (a plain local folder, no .git present), there

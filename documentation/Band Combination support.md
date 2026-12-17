@@ -182,11 +182,11 @@ The following has been added to `package.json`:
 
 ## RAN4 validator integration (done)
 
-The RAN4 validator code (formerly "jsvalidator") has been merged into the specpress library under `lib/ran4/`. Since SpecPressExt is CommonJS and the validator is ESM, use **dynamic `import()`** in extension code:
+The RAN4 validator code (formerly "jsvalidator") has been merged into the SpecPress library under `lib/ran4/` (now part of this repository, compiled to `dist/lib/ran4/` by `npm run build`). Since the extension is CommonJS and the validator is ESM, use **dynamic `import()`** in extension code:
   ```javascript
-  const { BC_ID } = await import('specpress/lib/ran4/BC_ID.js')
-  const { BC, BandCombinationList } = await import('specpress/lib/ran4/BandCombinations.js')
-  const { loadAndValidateAll } = await import('specpress/lib/ran4/ValidateData.js')
+  const { BC_ID } = await import('../../../dist/lib/ran4/BC_ID.js')
+  const { BC, BandCombinationList } = await import('../../../dist/lib/ran4/BandCombinations.js')
+  const { loadAndValidateAll } = await import('../../../dist/lib/ran4/ValidateData.js')
   ```
 
 ## RAN4 validator changes made during development
@@ -307,9 +307,8 @@ specpress/
 ```
 
 **Usage:**
-- CI pipelines: `npx specpress-validate-ran4 <rootFolder>`
-- SpecPressExt: `await import('specpress/lib/ran4/BC_ID.js')`
-- Other projects: `npm install specpress` then import RAN4 classes
+- CLI / CI pipelines: `node lib/cli/validate-38101.js <rootFolder>`
+- Extension code (`src/vscode/bandcombinations/`): `await import('../../../dist/lib/ran4/BC_ID.js')`
 
 **Future evolution path (optional):**
 - **Phase 2:** Enable `"allowJs": true` in tsconfig to allow TS/JS coexistence

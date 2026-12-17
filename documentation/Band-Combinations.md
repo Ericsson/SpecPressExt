@@ -31,12 +31,14 @@ Band combination data is stored as JSON files in a folder hierarchy:
 
 ## CLI Tools
 
+The tools are run from the repository root and use the compiled library in `dist/lib/ran4/` (`npm run build`).
+
 ### Validate Band Combination Data
 
 Validates all band, CA, and DC JSON files against their schemas and cross-checks data consistency.
 
 ```bash
-node node_modules/specpress/lib/cli/validate-38101.js [options] <rootFolder>
+node lib/cli/validate-38101.js [options] <rootFolder>
 ```
 
 Options:
@@ -50,13 +52,13 @@ Examples:
 
 ```bash
 # Full validation of all data
-node node_modules/specpress/lib/cli/validate-38101.js ./data/38.101
+node lib/cli/validate-38101.js ./data/38.101
 
 # Schema validation only
-node node_modules/specpress/lib/cli/validate-38101.js --skip-validation ./data/38.101
+node lib/cli/validate-38101.js --skip-validation ./data/38.101
 
 # Content validation only, log to file
-node node_modules/specpress/lib/cli/validate-38101.js --skip-schema --output validation.log ./data/38.101
+node lib/cli/validate-38101.js --skip-schema --output validation.log ./data/38.101
 ```
 
 Exit codes:
@@ -71,7 +73,7 @@ Exit codes:
 Rewrites a single RAN4 JSON file with consistent formatting: canonical key ordering, sorted UL configs, sorted notes, and consistent indentation.
 
 ```bash
-node node_modules/specpress/lib/cli/normalize-json-file.js <path-to-json-file>
+node lib/cli/normalize-json-file.js <path-to-json-file>
 ```
 
 The tool auto-detects the file type (band, CA, or DC) from the JSON content and applies the appropriate normalization rules.
@@ -79,15 +81,17 @@ The tool auto-detects the file type (band, CA, or DC) from the JSON content and 
 Example:
 
 ```bash
-node node_modules/specpress/lib/cli/normalize-json-file.js ./data/38.101/CA_n1A-n78C.json
+node lib/cli/normalize-json-file.js ./data/38.101/CA_n1A-n78C.json
 ```
 
 ## Programmatic Usage
 
+The library is compiled to ES modules in `dist/lib/ran4/` (`npm run build`). From an ES module in the repository root:
+
 ```javascript
-import { loadAndValidateAll } from 'specpress/lib/ran4/ValidateData.js'
-import { BC_ID } from 'specpress/lib/ran4/BC_ID.js'
-import { RAN4DataHandler } from 'specpress/lib/ran4/RAN4DataHandler.js'
+import { loadAndValidateAll } from './dist/lib/ran4/ValidateData.js'
+import { BC_ID } from './dist/lib/ran4/BC_ID.js'
+import { RAN4DataHandler } from './dist/lib/ran4/RAN4DataHandler.js'
 
 // Validate all data in a folder
 const { exitCode } = loadAndValidateAll('./data/38.101', false, false, true)
@@ -95,7 +99,7 @@ const { exitCode } = loadAndValidateAll('./data/38.101', false, false, true)
 // Parse a BC-ID
 const bcId = new BC_ID('CA_n1A-n78C')
 console.log(bcId.isIntraBand())      // false
-console.log(bcId.getNrofCarriers())  // 2
+console.log(bcId.getNrofCarriers())  // 3 (n1A: 1 carrier, n78C: 2 carriers)
 console.log(bcId.isFr1())           // true
 console.log(bcId.getBandNumbers())  // [BandNumber(n1), BandNumber(n78)]
 

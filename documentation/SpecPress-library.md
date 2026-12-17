@@ -1,4 +1,4 @@
-﻿# SpecPress
+# SpecPress
 
 SpecPress is a library for converting 3GPP specifications — written as a tree of Markdown, JSON, and ASN.1 files — into consistent HTML or DOCX documents that match the look and feel of traditional 3GPP Word specifications.
 
@@ -8,15 +8,18 @@ The core library lives in the `lib/` directory and provides a programmatic API f
 - Rendering markdown to HTML with 3GPP-style formatting
 - Exporting to DOCX with proper 3GPP paragraph styles, section numbering, equations, and diagrams
 
-SpecPress is used by the [SpecPress Extension for VS Code](https://github.com/Ericsson/SpecPressExt) but is equally suited for CI pipelines, local scripts, or integration with other editors.
+SpecPress is part of the [SpecPress Extension for VS Code](https://github.com/Ericsson/SpecPressExt) repository and is used by the extension, but is equally suited for CI pipelines, local scripts, or integration with other editors.
 
 ## Installation
 
 ```bash
-npm install specpress
+git clone https://github.com/Ericsson/SpecPressExt.git
+cd SpecPressExt
+npm install
+npm run build
 ```
 
-Requires Node.js 16 or higher.
+Requires Node.js 20 or higher. `npm run build` compiles the TypeScript sources of the RAN4 library (`lib/ran4/`) to `dist/`; it is needed for the band combination tools and is run automatically by `npm test`. The commands below are run from the repository root.
 
 ## CLI Usage
 
@@ -25,7 +28,7 @@ SpecPress includes command-line scripts for converting a set of files and/or fol
 ### Export to HTML
 
 ```bash
-node node_modules/specpress/lib/cli/export-html.js <inputDir> <outputDir> [--css <file>] [--mermaid-config <file>] [--mscgen-config <file>] [--spec-root <dir>]
+node lib/cli/export-html.js <inputDir> <outputDir> [--css <file>] [--mermaid-config <file>] [--mscgen-config <file>] [--spec-root <dir>]
 ```
 
 This collects all `.md`, `.markdown`, and `.asn` files from `<inputDir>` (recursively), converts them to a single HTML file at `<outputDir>/index.html`, with all images embedded as base64 data URIs. The resulting file is fully self-contained.
@@ -33,7 +36,7 @@ This collects all `.md`, `.markdown`, and `.asn` files from `<inputDir>` (recurs
 ### Export to HTML DIFF
 
 ```bash
-node node_modules/specpress/lib/cli/export-html-diff.js <inputPaths...> --output <file> \
+node lib/cli/export-html-diff.js <inputPaths...> --output <file> \
   --base <commit> --revision <commit> \
   [--spec-root <dir>] [--css <file>] [--mermaid-config <file>] [--mscgen-config <file>]
 ```
@@ -43,7 +46,7 @@ Generates a tracked-changes HTML file comparing two git versions. Use `local` as
 ### Export to DOCX
 
 ```bash
-node node_modules/specpress/lib/cli/export-docx.js <inputDir> <outputFile> [--spec-root <dir>] [--mermaid-config <file>]
+node lib/cli/export-docx.js <inputDir> <outputFile> [--spec-root <dir>] [--mermaid-config <file>]
 ```
 
 This collects all spec files from `<inputDir>`, processes section numbers (if `--spec-root` is provided), renders mermaid diagrams via a headless Chromium browser, and generates a DOCX file with 3GPP-style formatting.
@@ -61,7 +64,7 @@ Mermaid rendering requires Chrome or Edge to be installed on the system. MSC-Gen
 Validates RAN4 band, CA, and DC JSON files against schemas and cross-checks data consistency (TS 38.101):
 
 ```bash
-node node_modules/specpress/lib/cli/validate-38101.js [--skip-validation] [--skip-schema] [--no-abort] [--output <file>] <rootFolder>
+node lib/cli/validate-38101.js [--skip-validation] [--skip-schema] [--no-abort] [--output <file>] <rootFolder>
 ```
 
 ### Normalize a RAN4 JSON File
@@ -69,17 +72,17 @@ node node_modules/specpress/lib/cli/validate-38101.js [--skip-validation] [--ski
 Rewrites a single RAN4 JSON file with canonical key ordering and consistent formatting:
 
 ```bash
-node node_modules/specpress/lib/cli/normalize-json-file.js <path-to-json-file>
+node lib/cli/normalize-json-file.js <path-to-json-file>
 ```
 
-For detailed documentation of the RAN4 library, see [Band Combinations](documentation/Band-Combinations.md).
+For detailed documentation of the RAN4 library, see [Band Combinations](Band-Combinations.md).
 
 ### DOCX DIFF (Tracked Changes)
 
 Generates a tracked-changes DOCX comparing two or more versions of a specification:
 
 ```bash
-node node_modules/specpress/lib/cli/export-docx-diff.js <inputPaths...> --output <file> \
+node lib/cli/export-docx-diff.js <inputPaths...> --output <file> \
   --base <commit> --revisions <commit...> [--authors <name...>] \
   [--spec-root <dir>] [--backend auto|word|libreoffice] \
   [--cr-cover-page-data <file>]
@@ -89,14 +92,14 @@ Use `local` as a commit identifier to compare against the current working copy. 
 
 Requires Microsoft Word (Windows) or LibreOffice Writer (cross-platform) for the merge step.
 
-For full documentation, see [DOCX DIFF — CLI and CI Pipeline](documentation/DOCX-DIFF-Headless.md).
+For full documentation, see [DOCX DIFF — CLI and CI Pipeline](DOCX-DIFF-Headless.md).
 
 ### Check Linked Files
 
 Checks that all files linked from the markdown files exist, without exporting: images (`![alt](path)`, also with `{width=…}`, and HTML `<img src>`), linked JsonTables (`[JsonTable](file.json)`, which must also contain valid JSON) and other relative links (`[text](path)`). Paths are resolved relative to the linking markdown file, as in the HTML and DOCX exports. External links (`https:`, `mailto:` …), anchors (`#…`) and code are not checked.
 
 ```bash
-node node_modules/specpress/lib/cli/check-links.js <specRoot or paths...> \
+node lib/cli/check-links.js <specRoot or paths...> \
   [--spec-root <dir>] [--junit <file>] [--markdown <file>] [--warn-only]
 ```
 
@@ -112,8 +115,6 @@ The `ci_templates/` directory contains ready-to-use GitLab CI configurations.
 - **`validate-cr`** — Runs on merge requests targeting `main` or `Rel-*` branches. Blocks the merge if CR metadata is missing, invalid, or conflicts with an existing CR number, or if linked files (images, JsonTables, ...) are missing.
 - **`finalize-cr`** — Runs on pushes to `main` or `Rel-*` branches. Renames `CRxxxx.json` to `CR####.json` and pushes the commit. Requires `CI_PUSH_TOKEN` to be set in CI/CD variables.
 
-Individual single-purpose templates are available in `ci_templates/individual/` for use cases where only a subset of jobs is needed (e.g. HTML export only, or DOCX DIFF only).
-
 All templates clone specpress at build time, so no local installation is needed in the CI runner.
 
 ## Testing
@@ -124,7 +125,7 @@ After `npm install`, run the full test suite:
 npm test
 ```
 
-This executes all unit tests covering the conversion logic (markdown-to-HTML, markdown-to-DOCX, section numbering, ASN.1 handling, JsonTable, mermaid caching, etc.).
+This builds `dist/` and executes the library tests in `test/lib/` (conversion logic: markdown-to-HTML, markdown-to-DOCX, section numbering, ASN.1 handling, JsonTable, mermaid caching, RAN4 band combinations, etc.) together with the extension tests. `npm run test:quick` skips the slower end-to-end export tests.
 
 ### Regression Testing
 
@@ -174,7 +175,7 @@ The markdown-to-HTML/DOCX conversion goes beyond regular markdown rendering. The
 - **Superscript** `^text^` and **subscript** `~text~` (e.g. `10^-3^`, `H~2~O`) are rendered in HTML and exported as superscript/subscript runs in DOCX, also in headings and JsonTable cells. As in pandoc, the text must not contain unescaped spaces (`x^a\ b^`). Strikethrough `~~text~~` is exported to DOCX as well. Inside code spans and equations, `^` and `~` keep their usual meaning.
 - **Straight quotation marks only**: curly (typographic) quotes such as “ ” ‘ ’ „ in the text are replaced by `"` and `'` in HTML and DOCX, as 3GPP specifications use the basic variants only. Straight quotes are no longer turned into curly ones in the HTML output. Code spans and code blocks are left unchanged.
 - Specpress auto-generates a **specification front page** based on data provided in a JSON data file, which should be stored in the specification repository.
-- Instead of the specification front page specpress prepends a **change request (CR) cover page**. It auto-generates it from data that the user provides in a JSON data file and that is stored in the specification repository, too. For more information, take a look at the [detailed description of the CR cover page functionality](documentation/CR-Cover-Page.md).
+- Instead of the specification front page specpress prepends a **change request (CR) cover page**. It auto-generates it from data that the user provides in a JSON data file and that is stored in the specification repository, too. For more information, take a look at the [detailed description of the CR cover page functionality](CR-Cover-Page.md).
 - From all CR cover page data files specpress generates a **history table** if the user includes the `{ChangeHistory}` placeholder e.g. in a corresponding Annex.
 - A paragraph containing **{TableOfContent(N-M)}** generates a clickable table of contents covering heading levels N through M in both HTML and DOCX.
 
@@ -314,12 +315,12 @@ The `lib/` directory is organized by concern:
 - **`ran4/`** — RAN4 band combination library for loading, validating, and rendering 3GPP TS 38.101 band combination data (bands, CA, DC configurations).
 - **`css/`** — Default stylesheet and mermaid configuration.
 
-The `src/` directory provides local development tools (`sp_start`, `sp_publish`, `sp_watch`, `sp_export`, etc.) that delegate to the `lib/` converters for all markdown-to-HTML and markdown-to-DOCX processing.
+The VS Code extension in `src/` uses the `lib/` converters for all markdown-to-HTML and markdown-to-DOCX processing.
 
 Key principles:
 
 - **Single responsibility** — each module does one thing. Handlers are isolated and testable independently.
-- **No VS Code dependency** — the entire `lib/` directory must run in plain Node.js (CLI, CI, tests). VS Code integration lives exclusively in the [SpecPressExt](https://github.com/Ericsson/SpecPressExt) repository.
+- **No VS Code dependency** — the entire `lib/` directory must run in plain Node.js (CLI, CI, tests). VS Code integration lives exclusively in `src/vscode/`.
 - **Shared classification** — paragraph type detection (`classifyParagraph`) is defined once in `common/specProcessor.js` and used by both HTML and DOCX paths, ensuring consistent behavior.
 - **Injected dependencies** — renderers, image resolvers, and mermaid render functions are passed in via constructor options or function parameters, never hardcoded.
 - **`FileResolver`** — all file access (local or from a git commit) goes through `common/fileResolver.js`. This eliminates ad-hoc `getFileFromCommit` calls scattered across the codebase and makes git-sourced image resolution consistent between HTML and DOCX paths.
@@ -327,7 +328,7 @@ Key principles:
 ### Coding style
 
 - **CommonJS** modules (`require()` / `module.exports`) inside `lib/`
-- **ES modules** (`import` / `export`) inside `src/`
+- **ES modules** in TypeScript inside `lib/ran4/` (compiled to `dist/lib/ran4/`); CommonJS code loads them with dynamic `import()`
 - **2-space indentation**, no semicolons
 - **Single quotes** for strings, template literals for HTML/multi-line
 - **camelCase** for functions and variables, **PascalCase** for classes
@@ -336,120 +337,12 @@ Key principles:
 ### Anti-patterns to avoid
 
 - Duplicating classification logic between HTML and DOCX paths — use `common/specProcessor.js`
-- Adding VS Code or editor-specific code to `lib/` — that belongs in SpecPressExt
+- Adding VS Code or editor-specific code to `lib/` — that belongs in `src/vscode/`
 - Hardcoded path separators — use `path.join()`
 - Synchronous file I/O in async code paths (mermaid rendering, DOCX export) — use async where the caller expects it
 - Duplicating diagram render/cache logic between HTML and DOCX paths — use `common/diagramRenderers.js`
 - Bypassing `FileResolver` for git-commit file access — always use `createCommitResolver()` / `createLocalResolver()`
 
-## Local 3GPP Specifications Development Tools
-
-The specpress repository also contains standalone tools for local 3GPP specifications development workflows via the `src/` directory.
-
-### WYSIWYG-like experience while working on your specifications
-
-SpecPress enables you to have a "what you see is what you get"-like experience when editing your specifications by displaying the specification as a webpage.
-
-Follow the instructions below to start using the 3GPP specifications local development tools provided by specpress:
-
-```bash
-mkdir myPress
-```
-
-```bash
-cd myPress
-```
-
-```bash
-npm init
-```
-
-```bash
-npm install specpress --save-dev
-```
-
-```bash
-npx sp_init
-```
-
-```bash
-cd src
-```
-
-```bash
-git clone https://forge.3gpp.org/rep/fs_6gspecs_new/ericsson_multifiletypes_onem2m_example.git
-```
-
-```bash
-cd ericsson_multifiletypes_onem2m_example
-```
-
-Run the `npx sp_start` command in the terminal and SpecPress will convert and concatenate the specification files from your working directory into a single HTML file which is published on a local http server. The resulting web page can be displayed in any browser that points at `http://localhost:8080`.
-
-```bash
-npx sp_start
-```
-
-The `sp_start` command is equivalent to running in parallel the `sp_publish`, `sp_watch` and `sp_serve` commands described below.
-
-### Display the specification as a web page
-
-Execute the following commands to display your specification as a webpage on your local http server:
-
-```bash
-# create the /mySpecifications/public/index.html file
-npx sp_publish
-
-# start the http server from the /mySpecifications/public folder
-# the server is accessible at http://localhost:8080
-npx sp_serve
-```
-
-### Watch for changes in your source files
-
-```bash
-npx sp_watch
-```
-
-The `sp_watch` command will:
-
-- watch for changes in your specification's source files `[".asn", ".json", ".md"]` and update the `index.html` file according to your changes,
-- watch for changes in your UML sequence diagrams source files `[".puml", ".txt"]` and generate the corresponding PNG files in the `/mySpecifications/src/38423/assets/figures` folder
-
-### Generate UML diagrams from text files using PlantUML
-
-SpecPress enables you to automatically generate `.png` files containing UML diagrams using as an input a text file containing a textual description of the UML diagram as presented in the example below:
-
-```text
-#/mySpecifications/src/38423/example.txt
-@startuml
-Alice -> Bob: Authentication Request
-Boby --> Alice: Authentication Response
-@enduml
-```
-
-The `.png` files are saved in the specification's subfolder indicated in the `sp.config.json` file.
-
-```bash
-# generate .png files for all the .txt files in the working folder
-npx sp_generateUML
-
-# generate .png file for a specific .txt file in the working folder
-npx sp_generateUML-file ./example.txt
-```
-
-### Export a .docx or .html file
-
-SpecPress enables you to export a file which contains all the specification files from the working folder. The exported file will be saved in the `/mySpecifications/export` folder.
-
-```bash
-# export a docx file
-npx sp_export docx
-
-# export an html file
-npx sp_export html
-```
-
 ## Repository
 
-[https://github.com/Ericsson/specpress](https://github.com/Ericsson/specpress)
+[https://github.com/Ericsson/SpecPressExt](https://github.com/Ericsson/SpecPressExt)

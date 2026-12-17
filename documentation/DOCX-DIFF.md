@@ -126,7 +126,7 @@ The DOCX DIFF functionality is also available from the command line for CI pipel
 - If `Source to WG` has entries → append first entry (e.g. `CR0042_Ericsson`)
 - Otherwise if `Source to TSG` has entries → append first entry (e.g. `CRxxxx_RAN3`)
 
-For full CLI documentation, CI pipeline templates, and backend implementation details, see the [specpress DOCX DIFF documentation](https://github.com/Ericsson/specpress/blob/main/documentation/DOCX-DIFF-Headless.md).
+For full CLI documentation, CI pipeline templates, and backend implementation details, see the [DOCX DIFF CLI documentation](DOCX-DIFF-Headless.md).
 
 ## Troubleshooting
 
@@ -169,6 +169,6 @@ On Windows, the extension uses `taskkill /F /T /PID` to kill the entire LibreOff
 
 ## Related Documentation
 
-- [specpress DOCX DIFF (CLI/CI)](https://github.com/Ericsson/specpress/blob/main/documentation/DOCX-DIFF-Headless.md) - Command-line usage, CI pipeline templates, and backend details
-- [CR Cover Page](https://github.com/Ericsson/specpress/blob/main/documentation/CR-Cover-Page.md) - CR metadata format
-- [specpress README](https://github.com/Ericsson/specpress) - Core conversion library
+- [DOCX DIFF (CLI/CI)](DOCX-DIFF-Headless.md) - Command-line usage, CI pipeline templates, and backend details
+- [CR Cover Page](CR-Cover-Page.md) - CR metadata format
+- [SpecPress library](SpecPress-library.md) - Core conversion library

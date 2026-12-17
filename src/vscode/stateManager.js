@@ -63,7 +63,7 @@ class StateManager {
     this.changeTrackingShortHash = null
     /** @type {string|null} Repo root for change tracking */
     this.changeTrackingRepoRoot = null
-    /** @type {import('../../specpress/lib/common/fileResolver').FileResolver|null} Resolver for baseline files */
+    /** @type {import('../../lib/common/fileResolver').FileResolver|null} Resolver for baseline files */
     this.changeTrackingResolver = null
     /** @type {string[]} Files in current preview context (current + neighbors) */
     this.contextFiles = []

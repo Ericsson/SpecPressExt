@@ -22,11 +22,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **SpecPress library merged into this repository** — The conversion library (formerly the separate `specpress` npm package, including its git history) now lives in `lib/`, with its tests in `test/lib/`, the CLI tools in `lib/cli/` and the CI templates in `ci_templates/`. The extension uses it directly instead of `node_modules/specpress`, so library and extension changes are developed, tested and released together. The RAN4 TypeScript sources are compiled to `dist/` by `npm run build`. Library documentation: [SpecPress library](documentation/SpecPress-library.md), earlier library changes: [SpecPress library changelog](documentation/SpecPress-library-CHANGELOG.md). The old standalone tools (`sp_start`, `sp_export`, …) are dropped.
+- **Local release build** — `npm run release` checks the version, lists outdated dependencies, runs `npm audit` / `npm audit fix` and the full test suite, and builds `vsix/specpressext-<version>.vsix`. It does not commit, tag, push or publish. `build.cmd` and `co-develop.cmd` are removed; F5 now runs `npm run build` before launching.
 - **Shorter Explorer menu titles** — "SpecPress: Export Selected to DOCX" / "… to HTML" are now "SpecPress: Export as DOCX" / "SpecPress: Export as HTML"; "SpecPress: Check Linked Files" is listed above them.
 - **No more question about omitted-section placeholders in DOCX DIFF exports** — Placeholders are now always inserted where parts of the specification are left out, unless the entire specification root is exported (same rule as for single-version exports and HTML diffs).
 
 ### Fixed
 
+- **The band combination CLI tools did not start** — `lib/cli/validate-38101.js` and `lib/cli/normalize-json-file.js` failed with "Cannot use import statement outside a module"; they now load the RAN4 library with dynamic `import()`.
 - **NOTE or Editor's Note between nested bullets was indented too far in the preview and HTML export** — A paragraph that is indented only to keep the following bullets nested (e.g. a NOTE between `2>` bullets) is now shown at body level, as in DOCX (via specpress). This requires the built-in stylesheet or a custom `specpress.cssFile` with the corresponding `p[data-list-depth]` rules. A NOTE written at column 0 between nested bullets (e.g. between `3>` and `4>`) no longer turns the following bullets into a code block.
 - **Exporting a single CR JSON file to DOCX failed** with "loadCRCoverPageData is not defined" (missing import).
 - **Change tracking marked whole files as deleted and re-added** when the live preview's context window spanned folders of different depths (baseline files were concatenated in the wrong order; fixed in specpress).
