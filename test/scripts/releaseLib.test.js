@@ -2,6 +2,9 @@ const { describe, it } = require('node:test')
 const assert = require('node:assert/strict')
 const {
   checkChangelog,
+  githubActionsUrl,
+  parseAheadBehind,
+  tagName,
   describeAudit,
   isValidVersion,
   parseAudit,
@@ -148,5 +151,27 @@ describe('release script — CHANGELOG check', () => {
     const r = checkChangelog('# Changelog\nSee ## [0.7.14] below\n', '0.7.14')
     assert.equal(r.unreleased, 'absent')
     assert.equal(r.versionHeading, null)
+  })
+})
+
+describe('deploy script — helpers', () => {
+  it('tagName prefixes the version with v', () => {
+    assert.equal(tagName('0.7.14'), 'v0.7.14')
+  })
+
+  it('parseAheadBehind reads "git rev-list --left-right --count" output', () => {
+    assert.deepEqual(parseAheadBehind('0\t0\n'), { ahead: 0, behind: 0 })
+    assert.deepEqual(parseAheadBehind('2 5'), { ahead: 2, behind: 5 })
+    assert.equal(parseAheadBehind(''), null)
+    assert.equal(parseAheadBehind('fatal: bad revision'), null)
+  })
+
+  it('githubActionsUrl handles https, git+https and ssh URLs', () => {
+    const expected = 'https://github.com/Ericsson/SpecPressExt/actions'
+    assert.equal(githubActionsUrl('https://github.com/Ericsson/SpecPressExt.git'), expected)
+    assert.equal(githubActionsUrl('git+https://github.com/Ericsson/SpecPressExt'), expected)
+    assert.equal(githubActionsUrl('git@github.com:Ericsson/SpecPressExt.git'), expected)
+    assert.equal(githubActionsUrl('https://gitlab.com/x/y.git'), null)
+    assert.equal(githubActionsUrl(undefined), null)
   })
 })

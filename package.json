@@ -1,7 +1,7 @@
 {
   "name": "specpressext",
   "displayName": "SpecPress Extension for VSC",
-  "version": "0.7.13",
+  "version": "0.8.0",
   "publisher": "Ericsson",
   "icon": "images/logo.png",
   "engines": {
@@ -29,7 +29,8 @@
     "vscode:prepublish": "npm run build",
     "prepackage": "node -e \"require('fs').mkdirSync('vsix',{recursive:true})\"",
     "package": "vsce package --no-rewrite-relative-links --allow-missing-repository --out vsix/",
-    "release": "node scripts/release.js"
+    "release": "node scripts/release.js",
+    "deploy": "node scripts/deploy.js"
   },
   "contributes": {
     "viewsContainers": {

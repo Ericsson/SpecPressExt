@@ -144,8 +144,33 @@ function checkChangelog(changelogText, version) {
   return { unreleased, versionHeading: versionSection ? `## ${versionSection.heading}` : null, ok: problems.length === 0, problems }
 }
 
+/** Git tag of a release: "v0.7.14" (the GitHub workflow runs on tags "v*"). */
+function tagName(version) {
+  return `v${version}`
+}
+
+/**
+ * Reads the output of `git rev-list --left-right --count main...origin/main` ("<ahead> <behind>").
+ * @returns {{ahead: number, behind: number}|null} null if the output is not two numbers
+ */
+function parseAheadBehind(text) {
+  const m = /^\s*(\d+)\s+(\d+)\s*$/.exec(text)
+  return m ? { ahead: Number(m[1]), behind: Number(m[2]) } : null
+}
+
+/**
+ * The GitHub Actions page of a repository URL from package.json ("https://github.com/Ericsson/SpecPressExt.git",
+ * "git+https://...", "git@github.com:Ericsson/SpecPressExt.git"). Null if it is not a GitHub URL.
+ */
+function githubActionsUrl(repositoryUrl) {
+  const m = /github\.com[/:]([^/]+)\/([^/]+?)(?:\.git)?\/?$/.exec(repositoryUrl || '')
+  return m ? `https://github.com/${m[1]}/${m[2]}/actions` : null
+}
 module.exports = {
   checkChangelog,
+  githubActionsUrl,
+  parseAheadBehind,
+  tagName,
   describeAudit,
   isValidVersion,
   parseAudit,

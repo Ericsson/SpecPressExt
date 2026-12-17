@@ -9,15 +9,13 @@
  *  4. One more confirmation.
  *  5. Dependencies: lists what is outdated (nothing is upgraded - the versions are pinned on purpose), runs
  *     `npm audit` and `npm audit fix` (non-breaking fixes only, never --force).
- *  6. All tests (`npm test`, which builds dist/ first). Any failure: warning, stop.
+ *  6. All tests (`npm test`, which builds dist/ first) at below-normal priority. Any failure: warning, stop.
  *  7. Writes the new version (if one was chosen; package.json and package-lock.json) and runs `npm run package`.
  *
  * Nothing is committed, tagged, pushed or published. The helpers live in scripts/releaseLib.js (tested).
  */
-const { spawnSync } = require('node:child_process')
 const { existsSync, mkdirSync, readFileSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
-const { createInterface } = require('node:readline/promises')
 const {
   checkChangelog,
   describeAudit,
@@ -30,71 +28,14 @@ const {
   suggestNextVersion,
   vsixFileName,
 } = require('./releaseLib')
+const { bold, createPrompter, green, lowerPriority, npmCaptured, npmVisible, red, root, step, yellow } = require('./scriptUtils')
 
-const root = join(__dirname, '..')
 const packageJsonPath = join(root, 'package.json')
 const lockPath = join(root, 'package-lock.json')
 const changelogPath = join(root, 'CHANGELOG.md')
 const vsixDir = join(root, 'vsix')
 
-const useColor = process.stdout.isTTY === true
-const paint = (code, text) => (useColor ? `\u001b[${code}m${text}\u001b[0m` : text)
-const bold = t => paint(1, t)
-const red = t => paint(31, t)
-const green = t => paint(32, t)
-const yellow = t => paint(33, t)
-
-const rl = createInterface({ input: process.stdin, output: process.stdout })
-let inputClosed = false
-rl.on('close', () => { inputClosed = true })
-
-function stop(message) {
-  console.error(`\n${red(bold('WARNING:'))} ${message}\nNo release was built.`)
-  rl.close()
-  process.exit(1)
-}
-
-async function ask(question) {
-  if (inputClosed) stop('No more input available (the release script needs an interactive terminal).')
-  try {
-    return (await rl.question(question)).trim()
-  } catch {
-    return stop('Input was closed.')
-  }
-}
-
-/**
- * Yes/no question. Without `defaultYes`, anything but y/yes is a no ([y/N]); with it, Enter means yes and only
- * n/no is a no ([Y/n]).
- */
-async function confirm(question, defaultYes = false) {
-  const answer = await ask(`${question} ${defaultYes ? '[Y/n]' : '[y/N]'} `)
-  return defaultYes ? !/^n(o)?$/i.test(answer) : /^y(es)?$/i.test(answer)
-}
-
-/**
- * The command line for `npm <args>`. A single string with `shell: true` (npm is npm.cmd on Windows, which needs a
- * shell): passing an args array together with `shell: true` is deprecated in Node (DEP0190). The arguments are
- * fixed words from this file - nothing typed by the user ends up in the command.
- */
-function npmCommand(args) {
-  return ['npm', ...args].join(' ')
-}
-
-/** Runs `npm <args>` in the repository root; the output goes to the terminal. True if it succeeded. */
-function npmVisible(args) {
-  return spawnSync(npmCommand(args), { cwd: root, stdio: 'inherit', shell: true }).status === 0
-}
-
-/** Runs `npm <args>` and returns its output (npm outdated / audit exit with 1 when they find something, so the status is not an error here). */
-function npmCaptured(args) {
-  const result = spawnSync(npmCommand(args), { cwd: root, encoding: 'utf8', shell: true, maxBuffer: 64 * 1024 * 1024 })
-  return { stdout: result.stdout ?? '', status: result.status }
-}
-
-function step(title) {
-  console.log(`\n${bold(`== ${title}`)}`)
-}
+const { ask, close, confirm, stop } = createPrompter('No release was built.')
 
 async function main() {
   // 1. Version
@@ -201,6 +142,7 @@ async function main() {
 
   // 6. Tests
   step('6. Tests')
+  lowerPriority()
   if (!npmVisible(['test'])) stop('Tests failed (see above).')
   console.log(green('All tests passed.'))
 
@@ -225,7 +167,7 @@ async function main() {
   if (version !== currentVersion) console.log(`The version in package.json and package-lock.json is now ${version}.`)
   console.log('Nothing was committed, tagged, pushed or published.')
   console.log(`Try it: code --install-extension "${join(root, target)}"`)
-  rl.close()
+  close()
 }
 
 main().catch(error => {

@@ -358,6 +358,17 @@ The recommended development workflow:
 2. `npm run test:quick` — builds `dist/` and runs the unit tests of the library and the extension
 3. Press F5 — manual testing in the Extension Development Host
 4. `npm run release` — full test run and VSIX build (see [1.2.1 Building from Source](#121-building-from-source))
+5. `npm run deploy` — publishes the released version (see below)
+
+To publish a version, first release it locally with `npm run release`, try the VSIX, commit the new version and CHANGELOG on `main` and push them. Then run `npm run deploy`. It checks that:
+
+- the current branch is `main` and the working tree is clean,
+- `vsix/specpressext-<version>.vsix` exists for the version in `package.json` (and asks if it is older than the last commit),
+- CHANGELOG.md has a section for the version and no "Unreleased" entries (else it asks),
+- after `git fetch`, `main` is neither ahead of nor behind `origin/main`,
+- the tag `v<version>` does not exist yet, locally or on GitHub.
+
+After a confirmation, it runs all tests again (at below-normal priority) and pushes the tag `v<version>`; nothing else is pushed and the version is not changed. The tag starts the GitHub workflow ([.github/workflows/release.yml](.github/workflows/release.yml)), which checks that the tag matches `package.json` and is on `main`, builds and tests the VSIX on a clean runner, attaches it to a GitHub Release and publishes it to Open VSX.
 
 ### 1.6.3 Running tests
 

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-17
+
 ### Added
 
 - **Cross references** — "SpecPress: Insert Reference" (editor context menu, `Ctrl+Alt+R` / `Cmd+Alt+R`) first asks for Heading, Figure or Table and then lists all of them with their resolved numbers (filter by typing number, title or file); it inserts a link such as `[x](../03%20Diagrams.md#Figure-x.x.1-2)`, using selected text as link text. In the preview and the HTML/DOCX exports, the link points to the target and `x` is replaced by the resolved number (via specpress). Clicking a reference in the preview jumps to the target, or opens the target file if it is not part of the rendered part. The link check reports references whose target does not exist.
@@ -23,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **SpecPress library merged into this repository** — The conversion library (formerly the separate `specpress` npm package, including its git history) now lives in `lib/`, with its tests in `test/lib/`, the CLI tools in `lib/cli/` and the CI templates in `ci_templates/`. The extension uses it directly instead of `node_modules/specpress`, so library and extension changes are developed, tested and released together. The RAN4 TypeScript sources are compiled to `dist/` by `npm run build`. Library documentation: [SpecPress library](documentation/SpecPress-library.md), earlier library changes: [SpecPress library changelog](documentation/SpecPress-library-CHANGELOG.md). The old standalone tools (`sp_start`, `sp_export`, …) are dropped.
-- **Local release build** — `npm run release` checks the version and the CHANGELOG (empty or no "Unreleased" section, a section for the new version), lists outdated dependencies, runs `npm audit` / `npm audit fix` and the full test suite, and builds `vsix/specpressext-<version>.vsix`. It does not commit, tag, push or publish. `build.cmd` and `co-develop.cmd` are removed; F5 now runs `npm run build` before launching.
+- **Local release build** — `npm run release` checks the version and the CHANGELOG (empty or no "Unreleased" section, a section for the new version), lists outdated dependencies, runs `npm audit` / `npm audit fix` and the full test suite, and builds `vsix/specpressext-<version>.vsix`. It does not commit, tag, push or publish; the tests run at below-normal priority. `npm run deploy` publishes a released version: after checking branch (`main`), working tree, local VSIX, CHANGELOG, sync with GitHub and that the tag does not exist yet, it runs the tests again and pushes the tag `v<version>`, which starts the GitHub workflow (now builds the tagged commit, checks it against `package.json` and no longer commits a version bump). `build.cmd` and `co-develop.cmd` are removed; F5 now runs `npm run build` before launching.
 - **Shorter Explorer menu titles** — "SpecPress: Export Selected to DOCX" / "… to HTML" are now "SpecPress: Export as DOCX" / "SpecPress: Export as HTML"; "SpecPress: Check Linked Files" is listed above them.
 - **No more question about omitted-section placeholders in DOCX DIFF exports** — Placeholders are now always inserted where parts of the specification are left out, unless the entire specification root is exported (same rule as for single-version exports and HTML diffs).
 
