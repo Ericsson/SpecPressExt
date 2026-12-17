@@ -110,7 +110,7 @@ variables:
   # Repository and branch from which the CI pipeline shall download the
   # specpress library for rendering HTML- and DOCX versions upon commits.
   # Default values should be OK!
-  SPECPRESS_REPO: "https://github.com/Ericsson/specpress.git"
+  SPECPRESS_REPO: "https://github.com/Ericsson/SpecPressExt.git"
   SPECPRESS_REF: "main"
 
   # Docker image for the export job. The default node:20 image does not

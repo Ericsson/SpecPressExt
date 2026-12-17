@@ -192,4 +192,4 @@ export CHROME_BIN=$(which chromium)
 
 - [DOCX DIFF (VS Code)](https://github.com/Ericsson/SpecPressExt/blob/main/documentation/DOCX-DIFF.md) — Interactive usage via the VS Code extension
 - [CR Cover Page](CR-Cover-Page.md) — CR JSON file format and fields
-- [specpress README](../README.md) — Core library documentation
+- [SpecPress library](SpecPress-library.md) — Core library documentation

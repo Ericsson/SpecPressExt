@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://github.com/Ericsson/specpress/schemas/crCoverPage.json",
+  "$id": "https://raw.githubusercontent.com/Ericsson/SpecPressExt/main/lib/templates/crCoverPageSchema.json",
   "title": "3GPP Change Request Cover Page",
   "description": "Schema for 3GPP Change Request (CR) cover page",
   "type": "object",
