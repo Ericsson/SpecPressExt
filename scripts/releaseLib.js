@@ -103,7 +103,49 @@ function describeAudit(summary) {
   return parts.length ? parts.join(', ') : `${summary.total}`
 }
 
+/**
+ * The level-2 sections ("## ...") of a changelog: heading text and the lines below it up to the next "## ".
+ * @returns {Array<{heading: string, body: string[]}>}
+ */
+function changelogSections(changelogText) {
+  const sections = []
+  for (const line of changelogText.split(/\r?\n/)) {
+    const m = /^##\s+(.*?)\s*$/.exec(line)
+    if (m) sections.push({ heading: m[1], body: [] })
+    else if (sections.length) sections[sections.length - 1].body.push(line)
+  }
+  return sections
+}
+
+/** True if a section body has entries: anything but blank lines, "###" sub-headings and HTML comments. */
+function hasEntries(body) {
+  return body.some(line => {
+    const s = line.trim()
+    return s !== '' && !/^###\s/.test(s) && !/^<!--.*-->$/.test(s)
+  })
+}
+
+/**
+ * Checks a CHANGELOG (Keep a Changelog format) before releasing `version`:
+ * - the "## [Unreleased]" section must be absent or empty (sub-headings without entries count as empty),
+ * - a "## [<version>]" section (brackets optional, e.g. "## [0.7.14] - 2026-12-17") must exist.
+ * @returns {{unreleased: 'absent'|'empty'|'notEmpty', versionHeading: string|null, ok: boolean, problems: string[]}}
+ */
+function checkChangelog(changelogText, version) {
+  const sections = changelogSections(changelogText)
+  const unreleasedSection = sections.find(s => /^\[?unreleased\]?(\s|$)/i.test(s.heading))
+  const unreleased = !unreleasedSection ? 'absent' : hasEntries(unreleasedSection.body) ? 'notEmpty' : 'empty'
+  const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const versionRe = new RegExp(`^\\[?v?${escaped}\\]?(\\s|$)`)
+  const versionSection = sections.find(s => versionRe.test(s.heading))
+  const problems = []
+  if (unreleased === 'notEmpty') problems.push('The "Unreleased" section still has entries (move them to the section of the new version).')
+  if (!versionSection) problems.push(`There is no section for version ${version} (e.g. "## [${version}] - YYYY-MM-DD").`)
+  return { unreleased, versionHeading: versionSection ? `## ${versionSection.heading}` : null, ok: problems.length === 0, problems }
+}
+
 module.exports = {
+  checkChangelog,
   describeAudit,
   isValidVersion,
   parseAudit,

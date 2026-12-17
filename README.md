@@ -57,9 +57,10 @@ npm run release
 Requires Node.js 20 or higher. `npm run release` is interactive and performs the following steps:
 
 1. Checks the version in [package.json](package.json). If `vsix/specpressext-<version>.vsix` already exists, it asks whether to overwrite it or to use a new version number (e.g. 0.7.13 → 0.7.14).
-2. Lists outdated dependencies (nothing is upgraded, the versions are pinned), runs `npm audit` and `npm audit fix` (non-breaking fixes only).
-3. Runs the full test suite (`npm test`) — aborts if any test fails.
-4. Packages the extension into `vsix/specpressext-<version>.vsix`.
+2. Checks [CHANGELOG.md](CHANGELOG.md): the `Unreleased` section must be empty or absent, and a section for the version (e.g. `## [0.7.14] - 2026-12-17`) must exist. It then asks whether the CHANGELOG is up to date; the default answer (Enter) is *yes* if both checks pass and *no* otherwise.
+3. Lists outdated dependencies (nothing is upgraded, the versions are pinned), runs `npm audit` and `npm audit fix` (non-breaking fixes only).
+4. Runs the full test suite (`npm test`) — aborts if any test fails.
+5. Packages the extension into `vsix/specpressext-<version>.vsix`.
 
 The script does not commit, tag, push or publish anything. To only package the current state without these checks, run `npm run package`.
 

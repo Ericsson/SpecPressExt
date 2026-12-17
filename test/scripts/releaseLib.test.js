@@ -1,6 +1,7 @@
 const { describe, it } = require('node:test')
 const assert = require('node:assert/strict')
 const {
+  checkChangelog,
   describeAudit,
   isValidVersion,
   parseAudit,
@@ -99,5 +100,53 @@ describe('release script — npm output parsing', () => {
     assert.equal(parseAudit(JSON.stringify({ error: { summary: 'offline' } })).error, 'offline')
     assert.match(parseAudit('').error, /nothing/)
     assert.match(parseAudit('<html>').error, /not JSON/)
+  })
+})
+
+describe('release script — CHANGELOG check', () => {
+  const head = '# Changelog\n\nAll notable changes ...\n\n'
+  const released = '## [0.7.13] - 2026-10-19\n\n### Changed\n\n- Something\n'
+
+  it('passes when "Unreleased" is absent and the version section exists', () => {
+    const r = checkChangelog(head + '## [0.7.14] - 2026-12-17\n\n### Added\n\n- New\n\n' + released, '0.7.14')
+    assert.equal(r.unreleased, 'absent')
+    assert.equal(r.versionHeading, '## [0.7.14] - 2026-12-17')
+    assert.equal(r.ok, true)
+    assert.deepEqual(r.problems, [])
+  })
+
+  it('counts an "Unreleased" section with only sub-headings, blank lines and comments as empty', () => {
+    const text = head + '## [Unreleased]\n\n### Added\n\n<!-- nothing yet -->\n\n### Fixed\n\n## [0.7.14]\n\n- New\n\n' + released
+    const r = checkChangelog(text, '0.7.14')
+    assert.equal(r.unreleased, 'empty')
+    assert.equal(r.ok, true)
+  })
+
+  it('fails when "Unreleased" still has entries', () => {
+    const text = head + '## [Unreleased]\n\n### Added\n\n- Pending\n\n## [0.7.14]\n\n- New\n\n' + released
+    const r = checkChangelog(text, '0.7.14')
+    assert.equal(r.unreleased, 'notEmpty')
+    assert.equal(r.ok, false)
+    assert.match(r.problems[0], /Unreleased/)
+  })
+
+  it('fails when the section for the version is missing (no prefix match: 0.7.1 is not 0.7.13)', () => {
+    const r = checkChangelog(head + released, '0.7.1')
+    assert.equal(r.versionHeading, null)
+    assert.equal(r.ok, false)
+    assert.match(r.problems[0], /no section for version 0\.7\.1/)
+  })
+
+  it('reports both problems, accepts headings without brackets and CRLF line endings', () => {
+    const crlf = (head + '## Unreleased\n\n- Pending\n\n' + released).replace(/\n/g, '\r\n')
+    assert.equal(checkChangelog(crlf, '0.7.14').problems.length, 2)
+    assert.equal(checkChangelog(crlf, '0.7.13').versionHeading, '## [0.7.13] - 2026-10-19')
+    assert.equal(checkChangelog('## 0.7.14\n- x\n', '0.7.14').ok, true)
+  })
+
+  it('ignores "## " lines that are not at the start of a line and the text before the first section', () => {
+    const r = checkChangelog('# Changelog\nSee ## [0.7.14] below\n', '0.7.14')
+    assert.equal(r.unreleased, 'absent')
+    assert.equal(r.versionHeading, null)
   })
 })
