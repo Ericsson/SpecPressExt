@@ -1,7 +1,7 @@
 {
   "name": "specpressext",
   "displayName": "SpecPress Extension for VSC",
-  "version": "0.7.13",
+  "version": "0.8.0",
   "publisher": "Ericsson",
   "icon": "images/logo.png",
   "engines": {
@@ -20,10 +20,17 @@
   ],
   "main": "./src/extension.js",
   "scripts": {
+    "build": "tsc",
+    "postbuild": "node -e \"require('fs').copyFileSync('lib/ran4/package.json','dist/lib/ran4/package.json')\"",
+    "pretest": "npm run build",
     "test": "node scripts/run-tests.js",
-    "test:quick": "node scripts/run-tests.js --quick",
+    "test:quick": "npm run build && node scripts/run-tests.js --quick",
     "test:integration": "node test/integration/run.js",
-    "release": "node scripts/release.js"
+    "vscode:prepublish": "npm run build",
+    "prepackage": "node -e \"require('fs').mkdirSync('vsix',{recursive:true})\"",
+    "package": "vsce package --no-rewrite-relative-links --allow-missing-repository --out vsix/",
+    "release": "node scripts/release.js",
+    "deploy": "node scripts/deploy.js"
   },
   "contributes": {
     "viewsContainers": {
@@ -96,11 +103,19 @@
       },
       {
         "command": "specpress.exportSelectedAsDocx",
-        "title": "SpecPress: Export Selected to DOCX"
+        "title": "SpecPress: Export as DOCX"
       },
       {
         "command": "specpress.exportSelectedAsHtml",
-        "title": "SpecPress: Export Selected to HTML"
+        "title": "SpecPress: Export as HTML"
+      },
+      {
+        "command": "specpress.checkLinks",
+        "title": "SpecPress: Check Linked Files"
+      },
+      {
+        "command": "specpress.insertReference",
+        "title": "SpecPress: Insert Reference"
       },
       {
         "command": "specpress.preview",
@@ -133,6 +148,16 @@
       {
         "command": "specpress.disableChangeTracking",
         "title": "SpecPress: Disable Change Tracking"
+      },
+      {
+        "command": "specpress.previousChange",
+        "title": "SpecPress: Go to Previous Change",
+        "icon": "$(arrow-up)"
+      },
+      {
+        "command": "specpress.nextChange",
+        "title": "SpecPress: Go to Next Change",
+        "icon": "$(arrow-down)"
       },
       {
         "command": "specpress.addComment",
@@ -216,6 +241,28 @@
       }
     ],
     "menus": {
+      "editor/title": [
+        {
+          "command": "specpress.previousChange",
+          "when": "activeWebviewPanelId == 'specpressPreview' && specpress.changeTrackingActive && !specpress.isMultiFilePreview || activeWebviewPanelId == 'specpressPreview' && specpress.isDiffPreview",
+          "group": "navigation@1"
+        },
+        {
+          "command": "specpress.nextChange",
+          "when": "activeWebviewPanelId == 'specpressPreview' && specpress.changeTrackingActive && !specpress.isMultiFilePreview || activeWebviewPanelId == 'specpressPreview' && specpress.isDiffPreview",
+          "group": "navigation@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "specpress.previousChange",
+          "when": "specpress.changeTrackingActive && !specpress.isMultiFilePreview || specpress.isDiffPreview"
+        },
+        {
+          "command": "specpress.nextChange",
+          "when": "specpress.changeTrackingActive && !specpress.isMultiFilePreview || specpress.isDiffPreview"
+        }
+      ],
       "view/title": [
         {
           "command": "specpress.addComment",
@@ -292,27 +339,32 @@
           "group": "specpress@1"
         },
         {
-          "command": "specpress.exportSelectedAsDocx",
+          "command": "specpress.checkLinks",
+          "when": "explorerResourceIsFolder || resourceExtname == '.md' || resourceExtname == '.markdown'",
           "group": "specpress@2"
         },
         {
-          "command": "specpress.exportSelectedAsHtml",
+          "command": "specpress.exportSelectedAsDocx",
           "group": "specpress@3"
+        },
+        {
+          "command": "specpress.exportSelectedAsHtml",
+          "group": "specpress@4"
         },
         {
           "command": "specpress.openJsonTableEditor",
           "when": "resourceExtname == '.json'",
-          "group": "specpress@4"
+          "group": "specpress@5"
         },
         {
           "command": "specpress.openBcPreview",
           "when": "resourceExtname == '.json' && resourceFilename =~ /^(CA_|DC_).*\\.json$/",
-          "group": "specpress@5"
+          "group": "specpress@6"
         },
         {
           "command": "specpress.bcNormalize",
           "when": "resourceExtname == '.json' && resourceFilename =~ /^(CA_|DC_).*\\.json$/",
-          "group": "specpress@6"
+          "group": "specpress@7"
         }
       ],
       "webview/context": [
@@ -324,6 +376,16 @@
         {
           "command": "specpress.disableChangeTracking",
           "when": "webviewId == 'specpressPreview' && specpress.changeTrackingActive",
+          "group": "specpress@0"
+        },
+        {
+          "command": "specpress.previousChange",
+          "when": "webviewId == 'specpressPreview' && specpress.changeTrackingActive && !specpress.isMultiFilePreview || webviewId == 'specpressPreview' && specpress.isDiffPreview",
+          "group": "specpress@0"
+        },
+        {
+          "command": "specpress.nextChange",
+          "when": "webviewId == 'specpressPreview' && specpress.changeTrackingActive && !specpress.isMultiFilePreview || webviewId == 'specpressPreview' && specpress.isDiffPreview",
           "group": "specpress@0"
         },
         {
@@ -350,6 +412,11 @@
         {
           "command": "specpress.openOrCreateJsonTable",
           "when": "resourceLangId == 'markdown'",
+          "group": "specpress@3"
+        },
+        {
+          "command": "specpress.insertReference",
+          "when": "editorLangId == markdown",
           "group": "specpress@3"
         },
         {
@@ -458,7 +525,7 @@
     "jsonValidation": [
       {
         "fileMatch": "**/history/CR*.json",
-        "url": "./node_modules/specpress/lib/templates/crCoverPageSchema.json"
+        "url": "./lib/templates/crCoverPageSchema.json"
       }
     ],
     "keybindings": [
@@ -466,11 +533,43 @@
         "command": "specpress.restoreMultiPreview",
         "key": "ctrl+shift+m",
         "mac": "cmd+shift+m"
+      },
+      {
+        "command": "specpress.insertReference",
+        "key": "ctrl+alt+r",
+        "mac": "cmd+alt+r",
+        "when": "editorTextFocus && editorLangId == markdown"
+      },
+      {
+        "command": "specpress.nextChange",
+        "key": "alt+f5",
+        "when": "activeWebviewPanelId == 'specpressPreview' && specpress.changeTrackingActive && !specpress.isMultiFilePreview || activeWebviewPanelId == 'specpressPreview' && specpress.isDiffPreview"
+      },
+      {
+        "command": "specpress.previousChange",
+        "key": "shift+alt+f5",
+        "when": "activeWebviewPanelId == 'specpressPreview' && specpress.changeTrackingActive && !specpress.isMultiFilePreview || activeWebviewPanelId == 'specpressPreview' && specpress.isDiffPreview"
       }
     ]
   },
   "dependencies": {
-    "htmldiff-js": "^1.0.5",
-    "specpress": "^3.4.18"
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "docx": "9.6.1",
+    "htmldiff-js": "1.0.5",
+    "katex": "0.19.0",
+    "markdown-it": "14.3.3",
+    "markdown-it-emoji": "2.0.2",
+    "markdown-it-sub": "2.0.0",
+    "markdown-it-sup": "2.0.0",
+    "markdown-it-task-lists": "2.1.1",
+    "markdown-it-texmath": "1.0.0",
+    "mathml2omml": "0.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.21",
+    "@vscode/vsce": "4.1.1",
+    "tsx": "4.22.4",
+    "typescript": "5.9.3"
   }
 }

@@ -8,7 +8,7 @@ const { PreviewManager } = require('./vscode/previewManager')
 const { exportHtml } = require('./vscode/exportHtml')
 const { exportDocx } = require('./vscode/exportDocx')
 const { NOT_CONFIGURED_MSG, pickCommit, pickVersions } = require('./vscode/helpers')
-const { getRepoRoot, createCommitResolver, cleanupDiagramCache } = require('specpress')
+const { getRepoRoot, createCommitResolver, cleanupDiagramCache } = require('../lib')
 
 const _cleanupTimers = new Map()
 const { JsonTableEditorProvider } = require('./vscode/jsonTableEditor')
@@ -28,6 +28,10 @@ const { initializeBandCombinationPane } = require('./vscode/bandcombinations/bcI
 const { SectionDecorationProvider } = require('./vscode/sectionDecorationProvider')
 const { SectionSymbolProvider } = require('./vscode/sectionSymbolProvider')
 const { SectionHoverProvider } = require('./vscode/sectionHoverProvider')
+const { SectionDiagnostics } = require('./vscode/sectionDiagnostics')
+const { checkLinksCommand } = require('./vscode/linkCheck')
+const { insertReference } = require('./vscode/insertReference')
+const { HeadingCompletionProvider, TRIGGER_CHARACTERS: HeadingCompletionTriggers } = require('./vscode/headingCompletionProvider')
 
 const config = new ConfigLoader()
 const state = new StateManager()
@@ -260,6 +264,19 @@ function activate(context) {
     )
   )
 
+  // Section numbering problems as diagnostics (Problems panel) with quick fixes
+  const sectionDiagnostics = new SectionDiagnostics(config)
+  sectionDiagnostics.register(context)
+
+  // Heading and figure/table caption auto-completion with x-placeholders and numbers
+  context.subscriptions.push(
+    vscode.languages.registerCompletionItemProvider(
+      { language: 'markdown' },
+      new HeadingCompletionProvider(config),
+      ...HeadingCompletionTriggers
+    )
+  )
+
   context.subscriptions.push(
     vscode.commands.registerCommand('specpress.preview', () => {
       if (!config.resolveSpecRoots().length) {
@@ -371,6 +388,16 @@ function activate(context) {
       await exportHtml(state, config, extensionDir, uri, allUris)
     }),
 
+    vscode.commands.registerCommand('specpress.checkLinks', async (uri, allUris) => {
+      if (!config.resolveSpecRoots().length) {
+        vscode.window.showWarningMessage(NOT_CONFIGURED_MSG)
+        return
+      }
+      await checkLinksCommand(config, uri, allUris)
+    }),
+
+    vscode.commands.registerCommand('specpress.insertReference', () => insertReference(config)),
+
     vscode.commands.registerCommand('specpress.editSection', () => {
       if (!state.lastContextTarget) return
       const filePath = state.lastContextTarget.file || (state.currentEditor && state.currentEditor.document.uri.fsPath)
@@ -481,6 +508,10 @@ function activate(context) {
         restoreBaselineRef: state.lastMultiFileBaselineRef || null
       })
     }),
+
+    // Jump between tracked changes in the preview (toolbar arrows, Alt+F5 / Shift+Alt+F5)
+    vscode.commands.registerCommand('specpress.nextChange', () => previewMgr.gotoChange(1)),
+    vscode.commands.registerCommand('specpress.previousChange', () => previewMgr.gotoChange(-1)),
 
     vscode.commands.registerCommand('specpress.addComment', async () => {
       await addComment(commentMgr, decorationMgr, commentDetailViewProvider, commentTreeProvider, treeView, config)
@@ -813,6 +844,7 @@ function activate(context) {
         if (e.affectsConfiguration('specpress.deriveSectionNumbers') ||
             e.affectsConfiguration('specpress.specificationRootPath')) {
           sectionDecorationProvider.refresh()
+          sectionDiagnostics.refreshAll()
         }
 
         // Refresh BC tree if bandCombinationFolder changed

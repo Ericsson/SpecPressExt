@@ -1,9 +1,10 @@
 const vscode = require('vscode')
 const fs = require('fs')
 const path = require('path')
-const { getRepoRoot, createCommitResolver, cleanupDiagramCache, collectFiles, concatenateFiles, formatExportMessage, Md2Docx, ensureMermaidBundle, mergeDocxVersions, detectBackends } = require('specpress')
-const { pickVersions, collectFilesFromUris, collectFilesFromCommitUris, insertOmittedMarkers, makeMermaidRenderer, formatExportTimestamp, showExportNotification, generateCRFilename, warnIfMscgenMissing } = require('./helpers')
+const { getRepoRoot, createCommitResolver, cleanupDiagramCache, collectFiles, concatenateFiles, formatExportMessage, Md2Docx, ensureMermaidBundle, mergeDocxVersions, detectBackends, omitUnchangedSections, loadCRCoverPageData } = require('../../lib')
+const { pickVersions, pickDiffSectionScope, collectFilesFromUris, collectFilesFromCommitUris, insertOmittedMarkers, makeMermaidRenderer, formatExportTimestamp, showExportNotification, generateCRFilename, warnIfMscgenMissing } = require('./helpers')
 const { selectCoverPage } = require('./coverPageSelector')
+const { confirmLinksBeforeExport } = require('./linkCheck')
 
 const DEBUG_MODE = false
 
@@ -85,17 +86,20 @@ async function exportDocx(state, config, context, uri, allUris) {
   const frontPageData = coverPageChoice.type === 'standard' ? coverPageChoice.frontPage : null
   const crCoverPageData = coverPageChoice.type === 'cr' ? coverPageChoice.crData : null
 
-  // For a diff export, ask about omitted section markers before the save dialog so
-  // all questions are grouped together up front.
-  let withMarkers = false
+  // For a diff export, ask which sections to include before the save dialog so all
+  // questions are grouped together up front. Omitted-section placeholders are always
+  // inserted, except when the entire specification is exported.
+  const withMarkers = !config.isSpecRootSelection(uris)
+  let onlyChanged = false
   if (isDiff) {
-    const insertPlaceholders = await vscode.window.showQuickPick(
-      [{ label: 'Yes', value: true }, { label: 'No', value: false }],
-      { placeHolder: 'Insert placeholders for omitted sections?' }
-    )
-    if (!insertPlaceholders) return
-    withMarkers = insertPlaceholders.value
+    const scope = await pickDiffSectionScope()
+    if (scope === null) return
+    onlyChanged = scope
   }
+
+  // Missing linked files (images, JsonTables, ...) would make the export incomplete
+  const checkVersions = versions.map(v => ({ commit: v.commitInput || null, label: v.label }))
+  if (!await confirmLinksBeforeExport({ config, uris, repoRoot, versions: checkVersions })) return
 
   // Build default filename
   const ts = formatExportTimestamp()
@@ -124,7 +128,7 @@ async function exportDocx(state, config, context, uri, allUris) {
   }
 
   if (isDiff) {
-    await _exportDiff(state, config, context, uris, versions, repoRoot, specRoot, crCoverPageData, outputPath, withMarkers)
+    await _exportDiff(state, config, context, uris, versions, repoRoot, specRoot, crCoverPageData, outputPath, withMarkers, onlyChanged)
   } else {
     await _exportSingle(state, config, context, uris, versions[0], repoRoot, specRoot, firstFiles, frontPageData, crCoverPageData, outputPath)
   }
@@ -172,7 +176,7 @@ async function _exportSingle(state, config, context, uris, version, repoRoot, sp
   }
 }
 
-async function _exportDiff(state, config, context, uris, versions, repoRoot, specRoot, crCoverPageData, outputPath, withMarkers) {
+async function _exportDiff(state, config, context, uris, versions, repoRoot, specRoot, crCoverPageData, outputPath, withMarkers, onlyChanged) {
   const tmpDir = require('os').tmpdir()
   const timestamp = Date.now()
 
@@ -187,17 +191,17 @@ async function _exportDiff(state, config, context, uris, versions, repoRoot, spe
 
   try {
     warnIfMscgenMissing()
+    let nothingChanged = false
     await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Notification, title: 'Generating DOCX comparison...', cancellable: false },
       async (progress) => {
         const mermaidConfig = config.loadMermaidConfig()
         const mermaidBundlePath = await ensureMermaidBundle(context.globalStorageUri.fsPath)
 
-        const docxFiles = []
+        // Pass 1: concatenated markdown of every version
+        const prepared = []
         for (let i = 0; i < versions.length; i++) {
           const v = versions[i]
-          progress.report({ message: `Generating DOCX for version ${i + 1} (${v.label})...` })
-
           const files = v.commitInput
             ? collectFilesFromCommitUris(repoRoot, uris, v.commitInput)
             : collectFilesFromUris(uris)
@@ -221,7 +225,22 @@ async function _exportDiff(state, config, context, uris, versions, repoRoot, spe
             const allFiles = collectFiles([specRoot])
             content = insertOmittedMarkers(content, files, allFiles)
           }
+          prepared.push({ v, files, content, fileResolver, cacheDir })
+        }
 
+        // Only the (sub-)sections that differ between the versions
+        if (onlyChanged) {
+          progress.report({ message: 'Determining changed sections...' })
+          const reduced = omitUnchangedSections(prepared.map(p => p.content), { specRoot })
+          if (reduced.keptSections === 0) { nothingChanged = true; return }
+          reduced.contents.forEach((c, i) => { prepared[i].content = c })
+        }
+
+        // Pass 2: one DOCX per version
+        const docxFiles = []
+        for (let i = 0; i < prepared.length; i++) {
+          const { v, files, content, fileResolver, cacheDir } = prepared[i]
+          progress.report({ message: `Generating DOCX for version ${i + 1} (${v.label})...` })
           const docxPath = path.join(tmpDir, `specpress_diff_v${i + 1}_${v.label}_${timestamp}.docx`)
           const converter = new Md2Docx({
             updateFields: false,
@@ -251,6 +270,10 @@ async function _exportDiff(state, config, context, uris, versions, repoRoot, spe
       }
     )
 
+    if (nothingChanged) {
+      vscode.window.showWarningMessage('SpecPress: The selected versions do not differ in the selected sections — no DOCX comparison was created.')
+      return
+    }
     const versionSummary = versions.map((v, i) => `v${i + 1}: ${v.label}`).join(', ')
     showExportNotification(`DOCX comparison completed: ${versionSummary}`, path.dirname(outputPath), outputPath)
   } catch (e) {
@@ -284,7 +307,7 @@ async function exportCRCoverOnly(state, config, context, crFilePath) {
     await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Notification, title: 'Exporting CR cover page DOCX...', cancellable: false },
       async () => {
-        const { exportCRCoverPageDocx } = require('specpress')
+        const { exportCRCoverPageDocx } = require('../../lib')
         await exportCRCoverPageDocx(crFilePath, saveUri.fsPath)
       }
     )

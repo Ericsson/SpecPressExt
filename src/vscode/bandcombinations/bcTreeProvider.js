@@ -82,7 +82,7 @@ class BcTreeProvider {
   async applyFilters(files) {
     let BC_ID = null
     try {
-      const mod = await import('specpress/lib/ran4/BC_ID.js')
+      const mod = await import('../../../dist/lib/ran4/BC_ID.js')
       BC_ID = mod.BC_ID
     } catch (e) {
       // 38.101 validator not available, use simple heuristic
@@ -518,8 +518,8 @@ class BcTreeProvider {
 
   async sortBcFiles(files) {
     try {
-      const { BC_ID } = await import('specpress/lib/ran4/BC_ID.js')
-      const { BandNumber } = await import('specpress/lib/ran4/BandNumber.js')
+      const { BC_ID } = await import('../../../dist/lib/ran4/BC_ID.js')
+      const { BandNumber } = await import('../../../dist/lib/ran4/BandNumber.js')
 
       return files.slice().sort((a, b) => {
         // Bands come before CA/DC configurations

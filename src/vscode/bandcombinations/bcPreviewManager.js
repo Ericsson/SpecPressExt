@@ -152,7 +152,7 @@ class BcPreviewManager {
 
   async sortBcFilesByType(files, sortKey) {
     if (sortKey === 'BandNumber') {
-      const { BandNumber } = await import('specpress/lib/ran4/BandNumber.js')
+      const { BandNumber } = await import('../../../dist/lib/ran4/BandNumber.js')
       return files.slice().sort((a, b) => {
         try {
           return new BandNumber(a.bcId).asInt() - new BandNumber(b.bcId).asInt()
@@ -162,7 +162,7 @@ class BcPreviewManager {
       })
     }
 
-    const { BC_ID } = await import('specpress/lib/ran4/BC_ID.js')
+    const { BC_ID } = await import('../../../dist/lib/ran4/BC_ID.js')
     return files.slice().sort((a, b) => {
       try {
         const idA = new BC_ID(a.bcId)
@@ -178,14 +178,14 @@ class BcPreviewManager {
 
   async renderSingleBcTable(data) {
     if (data.bandNumber) {
-      const { ChannelBandwidthList } = await import('specpress/lib/ran4/ChannelBandwidthPerBand.js')
+      const { ChannelBandwidthList } = await import('../../../dist/lib/ran4/ChannelBandwidthPerBand.js')
       return ChannelBandwidthList.renderAsHtml(data)
     } else if (data.ulConfigList) {
-      const { DcBandCombinationList } = await import('specpress/lib/ran4/DualConnectivity.js')
+      const { DcBandCombinationList } = await import('../../../dist/lib/ran4/DualConnectivity.js')
       return DcBandCombinationList.renderAsHtml(data)
     } else {
       const { ulNoteDescriptions, dlNoteDescriptions } = await this.loadNoteDescriptions(data)
-      const { BandCombinationList } = await import('specpress/lib/ran4/BandCombinations.js')
+      const { BandCombinationList } = await import('../../../dist/lib/ran4/BandCombinations.js')
       return BandCombinationList.renderAsHtml(data, ulNoteDescriptions, dlNoteDescriptions)
     }
   }
@@ -210,14 +210,14 @@ class BcPreviewManager {
     try {
       let tableHtml
       if (data.bandNumber) {
-        const { ChannelBandwidthList } = await import('specpress/lib/ran4/ChannelBandwidthPerBand.js')
+        const { ChannelBandwidthList } = await import('../../../dist/lib/ran4/ChannelBandwidthPerBand.js')
         tableHtml = ChannelBandwidthList.renderAsHtml(data)
       } else if (data.ulConfigList) {
-        const { DcBandCombinationList } = await import('specpress/lib/ran4/DualConnectivity.js')
+        const { DcBandCombinationList } = await import('../../../dist/lib/ran4/DualConnectivity.js')
         tableHtml = DcBandCombinationList.renderAsHtml(data)
       } else {
         const { ulNoteDescriptions, dlNoteDescriptions } = await this.loadNoteDescriptions(data)
-        const { BandCombinationList } = await import('specpress/lib/ran4/BandCombinations.js')
+        const { BandCombinationList } = await import('../../../dist/lib/ran4/BandCombinations.js')
         tableHtml = BandCombinationList.renderAsHtml(data, ulNoteDescriptions, dlNoteDescriptions)
       }
 

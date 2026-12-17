@@ -12,8 +12,12 @@
         "C:\\Data\\git\\repo\\3gpp\\FS_6Gspecs_new\\guides"
         //"C:\\Data\\git\\repo\\3gpp\\ran4\\specifications\\38.101"
       ],
-      "outFiles": ["${workspaceFolder}/src/**/*.js"],
-      "preLaunchTask": "check-specpress-link",
+      "outFiles": [
+        "${workspaceFolder}/src/**/*.js",
+        "${workspaceFolder}/lib/**/*.js",
+        "${workspaceFolder}/dist/**/*.js"
+      ],
+      "preLaunchTask": "npm: build",
       "env": {
         "VSCODE_SPECPRESS_DEBUG": "true"
       }

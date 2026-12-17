@@ -295,6 +295,97 @@ window.addEventListener('focus', () => {
   vscode.postMessage({ type: 'focus' });
 });
 
+// ── Tracked change navigation ──────────────────────────────────────────────────────
+// Adjacent change markup (e.g. <del>old</del><ins>new</ins>, or consecutive inserted
+// paragraphs) forms one change. The change jumped to is placed at CHANGE_ANCHOR_FRACTION
+// of the viewport height. Without a previous jump, the search starts at the viewport top.
+const CHANGE_SELECTOR = 'ins, del, .diff-ins-block, .diff-del-block';
+const CHANGE_ANCHOR_FRACTION = 0.3;
+let lastChangeJump = null; // { index, scrollY } of the last jump, to step past clamped targets
+
+function changeGroups() {
+  const groups = [];
+  const els = Array.from(document.querySelectorAll(CHANGE_SELECTOR))
+    .filter(el => !(el.parentElement && el.parentElement.closest(CHANGE_SELECTOR)));
+  for (const el of els) {
+    const isBlock = el.classList.contains('diff-ins-block') || el.classList.contains('diff-del-block');
+    if (!isBlock && !el.textContent.trim() && !el.querySelector('img, svg')) continue; // whitespace-only markup
+    const rect = el.getBoundingClientRect();
+    if (!rect.width && !rect.height) continue;
+    const top = rect.top + window.scrollY;
+    const bottom = rect.bottom + window.scrollY;
+    const last = groups[groups.length - 1];
+    if (last && top <= last.bottom + 8) {
+      last.els.push(el);
+      last.bottom = Math.max(last.bottom, bottom);
+    } else {
+      groups.push({ top, bottom, els: [el] });
+    }
+  }
+  return groups;
+}
+
+/** Source position of the first annotated element at/below the viewport top (for window slides). */
+function viewportTopSource() {
+  for (const el of document.querySelectorAll('[data-source-line]')) {
+    if (el.getBoundingClientRect().bottom > 0) {
+      return { sourceFile: el.getAttribute('data-source-file'), sourceLine: parseInt(el.getAttribute('data-source-line')) || 0 };
+    }
+  }
+  return { sourceFile: null, sourceLine: 0 };
+}
+
+function flashChange(els) {
+  els.forEach(el => el.classList.add('sp-change-flash'));
+  setTimeout(() => els.forEach(el => el.classList.remove('sp-change-flash')), 1200);
+}
+
+function gotoChange(direction) {
+  const groups = changeGroups();
+  let index = -1;
+  if (lastChangeJump && Math.abs(window.scrollY - lastChangeJump.scrollY) < 2 && groups[lastChangeJump.index]) {
+    // Not scrolled since the last jump: step from that change (also works when the
+    // target could not be scrolled to the reference line, e.g. at the end of the page)
+    index = lastChangeJump.index + direction;
+    if (index < 0 || index >= groups.length) index = -1;
+  } else {
+    // Search from the viewport top: "next" includes changes already visible on screen
+    const ref = window.scrollY;
+    if (direction > 0) index = groups.findIndex(g => g.top > ref + 2);
+    else for (let i = groups.length - 1; i >= 0; i--) { if (groups[i].top < ref - 2) { index = i; break; } }
+  }
+  if (index < 0) {
+    lastChangeJump = null;
+    vscode.postMessage(Object.assign({ type: 'noMoreChanges', direction, total: groups.length }, viewportTopSource()));
+    return;
+  }
+  const g = groups[index];
+  window.scrollTo(0, Math.max(0, g.top - window.innerHeight * CHANGE_ANCHOR_FRACTION));
+  lastChangeJump = { index, scrollY: window.scrollY };
+  flashChange(g.els);
+  vscode.postMessage({ type: 'changeNavigated', index: index + 1, total: groups.length });
+}
+
+// Cross references ([x](file.md#x.x.1), rendered as <a href="#sec_…" data-ref-file=…>):
+// jump to the target if it is part of the rendered preview, otherwise open the target
+// file at the referenced line (the preview follows the editor).
+window.addEventListener('click', (e) => {
+  const link = e.target && e.target.closest ? e.target.closest('a[href^="#"]') : null;
+  if (!link) return;
+  const id = decodeURIComponent(link.getAttribute('href').slice(1));
+  const target = id && document.getElementById(id);
+  if (target) {
+    e.preventDefault();
+    target.scrollIntoView({ block: 'start' });
+    return;
+  }
+  const file = link.getAttribute('data-ref-file');
+  if (file) {
+    e.preventDefault();
+    vscode.postMessage({ type: 'openFile', sourceFile: file, sourceLine: parseInt(link.getAttribute('data-ref-line')) || 0 });
+  }
+});
+
 window.addEventListener('dblclick', (e) => {
   let el = e.target;
   while (el && !el.getAttribute('data-source-file')) {
@@ -340,6 +431,9 @@ window.addEventListener('message', event => {
     const fraction = typeof message.viewportFraction === 'number' ? message.viewportFraction : 0.4;
     scrollToLineAt(message.sourceLine, message.sourceFile, fraction);
     setTimeout(() => scrollingCount = Math.max(0, scrollingCount - 1), 100);
+  } else if (message.type === 'gotoChange') {
+    // Jump to the next/previous tracked change (toolbar buttons, Alt+F5 / Shift+Alt+F5)
+    gotoChange(message.direction > 0 ? 1 : -1);
   } else if (message.type === 'scrollToFile') {
     // Position the preview at a specific file+line: initial open, live-update re-anchor,
     // and lazy-load slide restore all use this.

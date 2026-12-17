@@ -1,6 +1,6 @@
 const vscode = require('vscode')
 const path = require('path')
-const { collectFiles, concatenateFiles, collectFilesFromCommit, createLocalResolver, createCommitResolver, diffHtml } = require('specpress')
+const { collectFiles, concatenateFiles, collectFilesFromCommit, createLocalResolver, createCommitResolver, diffHtml } = require('../../lib')
 const { insertOmittedMarkers, resolveRepoRootForSpec } = require('./helpers')
 
 /**
@@ -21,6 +21,8 @@ async function previewMultiple(state, config, ensureHandler, registerMessageHand
   state.disposeListeners()
   state.isMultiFilePreview = true
   vscode.commands.executeCommand('setContext', 'specpress.isMultiFilePreview', true)
+  // Enables the "next/previous change" buttons for a static version comparison
+  vscode.commands.executeCommand('setContext', 'specpress.isDiffPreview', !!baselineRef)
   state.currentEditor = null
   state.lastMultiFileUris = uris
   state.lastMultiFileCommitRef = commitRef

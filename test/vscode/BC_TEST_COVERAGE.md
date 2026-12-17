@@ -149,7 +149,7 @@ node test/vscode/bcTreeProvider.test.js
 ### Unit Test Approach
 - Mock vscode API using the same pattern as `stateAndConfig.test.js`
 - Mock file system operations with temp directories
-- Mock validator imports (or test against real validator in co-develop mode)
+- Mock validator imports (or test against the real validator in `dist/lib/ran4/`)
 - Test error handling paths
 - Test edge cases (empty folders, invalid JSON, missing files)
 
@@ -162,7 +162,7 @@ node test/vscode/bcTreeProvider.test.js
 
 ### Mocking Strategy
 For external dependencies:
-- **validator**: Can use real imports in co-develop mode, or mock BC_ID/BC classes
+- **validator**: Can use real imports from `dist/lib/ran4/` (built by `npm run build`), or mock BC_ID/BC classes
 - **git commands**: Mock `execSync` to return test data
 - **webviews**: Verify HTML generation and message handlers
 - **file system**: Use temp directories for safe testing

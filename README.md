@@ -4,7 +4,7 @@ The SpecPress Extension for VS-Code offers functionality to convert 3GPP specifi
 
 The extension integrates into VS-Code/VS-Codium where it renders a live preview of the opened/selected documents or folders and offers menu options to export the files in HTML or DOCX format.
 
-The extension is a thin VS Code integration layer on top of the [specpress](https://github.com/Ericsson/specpress) library, which contains the core conversion logic (markdown-to-HTML, markdown-to-DOCX, section numbering, ASN.1 handling, etc.).
+The extension is a thin VS Code integration layer on top of the [SpecPress library](https://github.com/Ericsson/SpecPressExt/blob/main/documentation/SpecPress-library.md) in this repository's `lib/` folder, which contains the core conversion logic (markdown-to-HTML, markdown-to-DOCX, section numbering, ASN.1 handling, etc.).
 
 ## 1.1 Feature Overview
 
@@ -13,9 +13,11 @@ The extension is a thin VS Code integration layer on top of the [specpress](http
 - **HTML Export** - Export current preview or the selected files/folders to a standalone HTML file with a media directory containing all images. Supports exporting from local files or from any git commit/branch/tag. Supports exporting a tracked-changes HTML diff between two versions.
 - **DOCX Export** - Exports the selected files/folders as a DOCX document in 3GPP style including appropriate style settings. Supports exporting from local files or from any git commit/branch/tag.
 - **DOCX DIFF** - Generates tracked-changes comparisons between 2-5 versions (commits or local files) with proper author attribution. See [detailed DOCX DIFF documentation](documentation/DOCX-DIFF.md).
+- **Check Linked Files** - Checks that all images, JsonTable files and other files linked from the selected markdown files exist (Explorer context menu "SpecPress: Check Linked Files"; problems are listed in the Problems panel). The check also runs at the start of every HTML or DOCX export and asks whether to export anyway if linked files are missing.
+- **Cross references** - "SpecPress: Insert Reference" (`Ctrl+Alt+R`) inserts a link to any heading, figure or table of the specification, chosen from a list with resolved numbers. The preview and the HTML/DOCX exports show the resolved number as clickable link (see [1.5.9 Section numbering](#159-section-numbering)).
 - **Change Tracking Preview** - Shows tracked changes (insertions/deletions) directly in the live preview by comparing the current version against any git baseline commit.
 - **Specification front page** - Auto-generated specification front page based on meta data provided in a JSON file. It is included when exporting the entire specification in HTML or DOCX format.
-- **CR cover page** - [Auto-generated CR cover page](https://github.com/Ericsson/specpress/blob/main/documentation/CR-Cover-Page.md) based on meta data provided in a JSON file. It may be included instead of the specification front page when exporting to HTML or DOCX.
+- **CR cover page** - [Auto-generated CR cover page](https://github.com/Ericsson/SpecPressExt/blob/main/documentation/CR-Cover-Page.md) based on meta data provided in a JSON file. It may be included instead of the specification front page when exporting to HTML or DOCX.
 - **JsonTable Editor** - A WYSIWYG table editor for JsonTable files (JSON-defined tables used by specpress). Double-click cells to edit markdown content, drag to reorder rows/columns, merge cells via context menu, and see rendered output in real time.
 - **Commenting** - Use the commenting pane to add, read, answer and resolve comments on specification source files. The comments are stored as JSON files that may be stored and committed in the git repository, too. See the [detailed commenting documentation](https://github.com/Ericsson/SpecPressExt/blob/main/documentation/Commenting%20documents.md) for workflows and configuration.
 - **MSC-Gen diagrams** - Renders MSC-Gen sequence, block, and graph diagrams (fenced `mscgen` code blocks) in the live preview, multi-file preview, HTML export, and DOCX export. Requires the [msc-generator](https://gitlab.com/msc-generator/msc-generator) CLI tool.
@@ -49,20 +51,22 @@ If you prefer to build the VSIX locally instead of downloading from [GitHub Rele
 git clone https://github.com/Ericsson/SpecPressExt.git
 cd SpecPressExt
 npm install
-build.cmd
+npm run release
 ```
 
-Requires Node.js 16 or higher. Before building a new release, remember to increment the version number in [package.json](package.json).
+Requires Node.js 20 or higher. `npm run release` is interactive and performs the following steps:
 
-The build script performs the following steps:
+1. Checks the version in [package.json](package.json). If `vsix/specpressext-<version>.vsix` already exists, it asks whether to overwrite it or to use a new version number (e.g. 0.7.13 → 0.7.14).
+2. Checks [CHANGELOG.md](CHANGELOG.md): the `Unreleased` section must be empty or absent, and a section for the version (e.g. `## [0.7.14] - 2026-12-17`) must exist. It then asks whether the CHANGELOG is up to date; the default answer (Enter) is *yes* if both checks pass and *no* otherwise.
+3. Lists outdated dependencies (nothing is upgraded, the versions are pinned), runs `npm audit` and `npm audit fix` (non-breaking fixes only).
+4. Runs the full test suite (`npm test`) — aborts if any test fails.
+5. Packages the extension into `vsix/specpressext-<version>.vsix`.
 
-1. Performs a clean `npm install` (removes node_modules and package-lock.json).
-2. Runs the full test suite (`npm test`) — aborts if any test fails.
-3. Packages the extension into a `.vsix` file in the repository root.
+The script does not commit, tag, push or publish anything. To only package the current state without these checks, run `npm run package`.
 
 Install the resulting file as described in [1.2 Installation](#12-installation).
 
-For standalone (CLI) usage and CI pipeline integration, see the [specpress](https://github.com/Ericsson/specpress) library.
+For standalone (CLI) usage and CI pipeline integration, see the [SpecPress library documentation](https://github.com/Ericsson/SpecPressExt/blob/main/documentation/SpecPress-library.md).
 
 ## 1.3 Getting started
 
@@ -148,7 +152,7 @@ Figure 1.5.3-1: Live preview of ASN.1 files
 
 ### 1.5.4 HTML export
 
-To export an HTML version, select one or more files and/or folders in the VS-Code explorer pane. Right-click and choose "**Export Selected to HTML**". The extension then guides you through the following steps:
+To export an HTML version, select one or more files and/or folders in the VS-Code explorer pane. Right-click and choose "**SpecPress: Export as HTML**". The extension then guides you through the following steps:
 
 1. **Version selection** — A searchable commit picker appears. Choose "Local files (current workspace)" to export the current working copy, or select a specific commit/branch/tag.
 
@@ -164,7 +168,7 @@ The HTML file can be shared and opened in a browser.
 
 ### 1.5.5 DOCX export
 
-To export a DOCX version, select one or more files and/or folders in the VS-Code explorer pane. Right-click and choose "**Export Selected to DOCX**". The extension then guides you through the following steps:
+To export a DOCX version, select one or more files and/or folders in the VS-Code explorer pane. Right-click and choose "**SpecPress: Export as DOCX**". The extension then guides you through the following steps:
 
 1. **Version selection** — A searchable commit picker appears showing the 200 most recent git commits. Choose "Local files (current workspace)" to export the current working copy, or select a specific commit/branch/tag to export an older version. You can type to filter by commit message, hash, or ref name.
 
@@ -173,7 +177,7 @@ To export a DOCX version, select one or more files and/or folders in the VS-Code
     - **CR Cover Page** — Uses a Change Request cover page if a draft CR file (`CRxxxx.json`) is detected in the `history/` folder
     - **No Front Page** — Exports without a cover page
 
-   The extension automatically detects available options and validates CR data. If validation fails, an error dialog shows the issues with an "Open CR File" button to fix them. See the [specpress CR Cover Page documentation](https://github.com/Ericsson/specpress/blob/main/documentation/CR-Cover-Page.md) for details on creating CR files.
+   The extension automatically detects available options and validates CR data. If validation fails, an error dialog shows the issues with an "Open CR File" button to fix them. See the [CR Cover Page documentation](https://github.com/Ericsson/SpecPressExt/blob/main/documentation/CR-Cover-Page.md) for details on creating CR files.
 
 3. **Save location** — A save dialog opens with a timestamped default filename (e.g. `2026-03-31 14-30-00 Export.docx`). If exporting from a git commit, the short hash is appended (e.g. `...Export_abc1234.docx`). The dialog initially opens in the folder configured via `specpress.defaultExportFolder`, or in the last used export folder.
 
@@ -185,7 +189,7 @@ You can export just a CR cover page without specification content:
 
 1. Navigate to `spec/history/` folder
 2. Right-click on a CR JSON file (e.g., `CR1234.json` or `CRxxxx.json`)
-3. Select "Export Selected to DOCX"
+3. Select "SpecPress: Export as DOCX"
 4. The extension exports only the CR cover page as a DOCX file
 
 ![DOCX file in MS-Word](https://raw.githubusercontent.com/Ericsson/SpecPressExt/main/images/06_docx_file_in_MS-Word.png)
@@ -203,8 +207,10 @@ The "**Compare as DOCX**" function generates a tracked-changes comparison betwee
 2. Right-click → "**Compare as DOCX**"
 3. Select versions (2-5 commits or local files)
 4. Enter author names for each transition (smart defaults provided)
-5. Choose omitted section markers (Yes/No)
+5. Choose the sections to include: **Only changed sections** or **All selected sections**
 6. Save with auto-generated filename
+
+Placeholders ("=== unmodified sections omitted ===") are inserted automatically wherever content is left out, unless the entire specification root is exported. With **Only changed sections**, every (sub-)section that is identical in all versions is left out, e.g. when 3 of 5 sub-sections in 2 files were changed and the whole specification root is selected, only those 3 sub-sections are exported, with placeholders before, between and after them. Sections are matched between versions by their headings, so renamed, moved or split files do not cause unchanged sections to be included. The same choice is offered for an HTML export of two versions (HTML diff).
 
 **Key Features:**
 - Compare 2-5 versions in a single operation
@@ -231,11 +237,15 @@ The preview title changes to 'Preview (changes)' while change tracking is active
 
 To disable change tracking, right-click the preview and choose '**SpecPress: Disable Change Tracking**'. The preview returns to its normal rendering.
 
+While tracked changes are shown (live preview with change tracking, or a static multi-file preview comparing two versions), the arrow buttons in the preview's title bar jump to the previous/next change (also `Shift+Alt+F5` / `Alt+F5` while the preview has focus, or via the preview's context menu). The change is placed in the upper third of the preview and briefly highlighted; the status bar shows its position (e.g. "tracked change 3 of 12 in the preview"). In the live preview, the search continues beyond the currently rendered files: if there is no further change in the rendered part, the preview loads the following (or preceding) files and searches on until a change is found or the end (start) of the specification is reached.
+
+Changes are compared section by section: sections are matched between the two versions by their resolved heading (number and title), and only matched sections are compared word by word. This keeps the tracked changes limited to real edits when files are renamed, added, removed, reordered or split into a folder of files (e.g. one file per subsection), because the headings stay the same. A changed heading number (renumbering before the freeze) is shown as a tracked change of the number only. In the live preview, the baseline is taken from the corresponding range of the baseline version, extended outwards until the first and last headings of the preview window are found, so content shifted by renumbering is still matched; baseline sections that belong outside the window are not shown as deleted.
+
 ### 1.5.8 3GPP style rendering
 
-The specpress library performs extensive 3GPP-style rendering of markdown content (bullet styles, figure/table captions, NOTE/EXAMPLE/Editor's Note paragraphs, ASN.1 syntax highlighting, LaTeX equations, Annex headings, hyperlinks, JsonTable, etc.).
+The SpecPress library performs extensive 3GPP-style rendering of markdown content (bullet styles, figure/table captions, NOTE/EXAMPLE/Editor's Note paragraphs, ASN.1 syntax highlighting, LaTeX equations, Annex headings, hyperlinks, JsonTable, etc.).
 
-For full documentation of the rendering rules, see the [specpress README](https://github.com/Ericsson/specpress#3gpp-style-rendering).
+For full documentation of the rendering rules, see the [Conversion Features of the SpecPress library](https://github.com/Ericsson/SpecPressExt/blob/main/documentation/SpecPress-library.md#conversion-features).
 
 ![Example of a JsonTable in VS Code](https://raw.githubusercontent.com/Ericsson/SpecPressExt/main/images/05_example_of_JsonTable_in_vscode.png)
 
@@ -243,15 +253,41 @@ Figure 1.5.8-1: Screenshot of a JsonTable in VS-Code
 
 ### 1.5.9 Section numbering
 
-Section numbering is a core feature of the specpress library. It derives section numbers automatically from the folder and file hierarchy using x-placeholders in headings and captions. Enable it by setting `specpress.deriveSectionNumbers` to `true`.
+Section numbering is a core feature of the SpecPress library. It derives section numbers automatically from the folder and file hierarchy using x-placeholders in headings and captions. Enable it by setting `specpress.deriveSectionNumbers` to `true`.
 
-For full documentation of the section numbering rules (folder/file structure, x-placeholders, auto-generated headings), see the [specpress README](https://github.com/Ericsson/specpress#section-numbering).
+For full documentation of the section numbering rules (folder/file structure, x-placeholders, auto-generated headings), see [Section Numbering in the SpecPress library documentation](https://github.com/Ericsson/SpecPressExt/blob/main/documentation/SpecPress-library.md#section-numbering).
+
+Numbering problems are reported as errors in the editor and in the Problems panel, e.g. *"Heading level '###' (3) does not match the level of section number 'x.x.x.1' (4). Use '####'."* Where the correction is unambiguous, a quick fix (`Ctrl+.`) is offered. Detected problems:
+
+- heading level (`###`) not matching the level of its section number,
+- x-placeholder with the wrong number of `x` components for the file's derived section number,
+- heading above the file's level, or a second heading at the file's level,
+- manually written section numbers (quick fix converts them to a placeholder),
+- placeholders in files whose path provides no section number,
+- caption placeholders (`Table x.x-1`) not matching the current section,
+- sibling files or folders deriving the same section number (e.g. a file left next to the folder it was split into).
+
+In the preview, affected headings and captions still show the `E.R.R.O.R` marker, now in red with the explanation as tooltip. Exports keep the marker so that problems remain visible in the output.
+
+Typing `#` at the start of an empty line offers headings with the correct level and placeholder. In a file without heading, this is the file's own heading derived from its path (e.g. `## x.x` or `## x.x Overview` in `05_Arch/01_Overview.md`). Below an existing heading, it is the next section at each level and the first sub-section, e.g. `#### x.x.1.2`, `##### x.x.1.1.1` and `### x.x.2` below `#### x.x.1.1`. If the next number already exists further down (frozen specification), a letter suffix is proposed instead, e.g. `### x.x.1a` between `x.x.1` and `x.x.2`. Typing more `#`s narrows the list to deeper levels.
+
+**Cross references** to headings, figures and tables are links whose fragment is the target's number as written in the target file. Use `x` as link text to get the resolved number:
+
+| Markdown | Rendered |
+|---|---|
+| `[x](03%20Diagrams.md#x.x.1)` | 4.3.1 (heading `### x.x.1 …`) |
+| `[x](03%20Diagrams.md#Figure-x.x.1-2)` | Figure 4.3.1-2 (second figure below heading `x.x.1`) |
+| `[x](#Table-x.x-1)` | Table 4.1-1 (same file) |
+
+Figures and tables are identified by the number of their enclosing heading plus the running number, since caption placeholders such as `x.x.x-1` repeat within a file; the fragment must not contain spaces. Instead of writing such links by hand, use **SpecPress: Insert Reference** (editor context menu or `Ctrl+Alt+R`): choose Heading, Figure or Table, filter the list (shown with resolved numbers) by typing, and press Enter. Selected text becomes the link text. In the preview, clicking a reference jumps to the target or opens the target file; in HTML and DOCX exports it is an internal hyperlink. References whose target does not exist are shown as `E.R.R.O.R` and reported by "SpecPress: Check Linked Files".
+
+Captions are completed the same way: typing `Figure ` or `Table ` at the start of an empty line (or pressing `Ctrl+Space` after a partial keyword such as `Fig`) offers the caption with the placeholder of the nearest numbered heading above and the next running number of that caption type in its section. For example, below `### x.x.1` with one figure already present, `Figure x.x.x-2: ` is proposed (resolved `Figure 5.1.1-2`). Between existing captions, a letter suffix is proposed, e.g. `Table x.x-1a: ` between tables `-1` and `-2`.
 
 ### 1.5.10 Mermaid diagram caching
 
 When exporting to DOCX, mermaid diagrams are rendered to SVG using a hidden VS-Code webview. The mermaid library (`mermaid.min.js`) is automatically downloaded from CDN on first use and cached in VS-Code's global storage. It is refreshed every 24 hours; if offline, the stale cache is reused.
 
-The rendered SVGs are cached on disk (in a `cached/` directory next to the spec root) so that unchanged diagrams are never re-rendered. For full documentation of the SVG caching mechanism (cache location, cache keys, cleanup), see the [specpress README](https://github.com/Ericsson/specpress#diagram-caching-mermaid-and-msc-gen).
+The rendered SVGs are cached on disk (in a `cached/` directory next to the spec root) so that unchanged diagrams are never re-rendered. For full documentation of the SVG caching mechanism (cache location, cache keys, cleanup), see [Diagram Caching in the SpecPress library documentation](https://github.com/Ericsson/SpecPressExt/blob/main/documentation/SpecPress-library.md#diagram-caching-mermaid-and-msc-gen).
 
 ### 1.5.11 MSC-Gen diagrams
 
@@ -294,7 +330,7 @@ To enable the Band Combinations pane, configure the `specpress.bandCombinationFo
 }
 ```
 
-The folder should contain `CA_*.json`, `DC_*.json`, and `n*.json` files as described in the [specpress Band Combinations documentation](https://github.com/Ericsson/specpress/blob/main/documentation/Band-Combinations.md).
+The folder should contain `CA_*.json`, `DC_*.json`, and `n*.json` files as described in the [Band Combinations documentation](https://github.com/Ericsson/SpecPressExt/blob/main/documentation/Band-Combinations.md).
 
 **Features:**
 
@@ -314,22 +350,25 @@ Clone the repository and install dependencies as described in [1.2.1 Building fr
 
 When you want to run the plugin in debug/development mode you should load this repo as workspace in VS-Code. Then you may press F5 to start the launch script (see ".vscode" subfolder). But before doing so, make sure that you cloned also an example specification e.g. from `https://forge.3gpp.org/rep/fs_6gspecs_new/ericsson_multifiletypes_onem2m_example`.
 
-To work on both repos simultaneously (extension + specpress library), clone `specpress` as a sibling folder and run:
-
-```bash
-co-develop.cmd
-```
-
-This creates a junction from `node_modules/specpress` to your local specpress repo. Press F5 to launch the Extension Development Host with both local codebases active.
+The SpecPress library is part of this repository (`lib/`), so changes to the library and to the extension are developed, tested and released together. The TypeScript sources of the RAN4 band combination library (`lib/ran4/`) are compiled to `dist/` by `npm run build`; the F5 launch configuration runs this build automatically.
 
 The recommended development workflow:
 
-1. `co-develop.cmd` — links local specpress (run once, or after `npm install`/`build.cmd`)
-2. `npm test` — runs unit tests against the local specpress
+1. `npm install` — once, or after dependency changes
+2. `npm run test:quick` — builds `dist/` and runs the unit tests of the library and the extension
 3. Press F5 — manual testing in the Extension Development Host
-4. `build.cmd` — clean build for release (installs specpress from npm, breaks the junction)
+4. `npm run release` — full test run and VSIX build (see [1.2.1 Building from Source](#121-building-from-source))
+5. `npm run deploy` — publishes the released version (see below)
 
-Note: `build.cmd` safely removes the junction before cleaning `node_modules`, so it will not delete your local specpress repo. After building, run `co-develop.cmd` again to restore the junction for continued development.
+To publish a version, first release it locally with `npm run release`, try the VSIX, commit the new version and CHANGELOG on `main` and push them. Then run `npm run deploy`. It checks that:
+
+- the current branch is `main` and the working tree is clean,
+- `vsix/specpressext-<version>.vsix` exists for the version in `package.json` (and asks if it is older than the last commit),
+- CHANGELOG.md has a section for the version and no "Unreleased" entries (else it asks),
+- after `git fetch`, `main` is neither ahead of nor behind `origin/main`,
+- the tag `v<version>` does not exist yet, locally or on GitHub.
+
+After a confirmation, it runs all tests again (at below-normal priority) and pushes the tag `v<version>`; nothing else is pushed and the version is not changed. The tag starts the GitHub workflow ([.github/workflows/release.yml](.github/workflows/release.yml)), which checks that the tag matches `package.json` and is on `main`, builds and tests the VSIX on a clean runner, attaches it to a GitHub Release and publishes it to Open VSX.
 
 ### 1.6.3 Running tests
 
@@ -347,17 +386,19 @@ For faster testing during development, use the quick mode which skips slow tests
 npm run test:quick
 ```
 
-The extension-specific tests are in `test/vscode/` and cover the ConfigLoader, StateManager, JsonTable editor logic, and Band Combinations functionality.
+The tests are organized as follows:
 
-The bulk of the conversion tests (markdown-to-HTML, markdown-to-DOCX, section numbering, ASN.1, etc.) live in the [specpress](https://github.com/Ericsson/specpress) library.
+- `test/lib/` — library tests: conversion (markdown-to-HTML, markdown-to-DOCX, section numbering, ASN.1, etc.), RAN4 band combinations, and end-to-end export tests (skipped by `npm run test:quick`).
+- `test/vscode/` — extension tests: ConfigLoader, StateManager, JsonTable editor logic, Band Combinations functionality, etc.
+- `test/scripts/` — tests of the release script helpers.
 
 ### 1.6.4 Architecture principles
 
-This extension is a **thin VS Code shell** around the [specpress](https://github.com/Ericsson/specpress) library. The boundary is strict:
+This extension is a **thin VS Code shell** around the [SpecPress library](https://github.com/Ericsson/SpecPressExt/blob/main/documentation/SpecPress-library.md) in `lib/`. The boundary is strict:
 
 - Extension code (`src/vscode/`) handles ONLY VS Code integration: commands, webviews, configuration, UI.
-- All markdown parsing, conversion, rendering, and file processing logic lives in `specpress`.
-- Never duplicate specpress logic in the extension.
+- All markdown parsing, conversion, rendering, and file processing logic lives in `lib/`.
+- Never duplicate library logic in the extension. `lib/` must not depend on VS Code.
 
 Key patterns:
 
@@ -374,11 +415,11 @@ Key patterns:
 - **Single quotes** for strings, template literals for HTML/multi-line
 - **camelCase** for functions and variables, **PascalCase** for classes
 - **Command IDs**: `specpress.` prefix (e.g., `specpress.preview`)
-- Import dependencies at the top, grouped: VS Code API → Node.js built-ins → specpress library
+- Import dependencies at the top, grouped: VS Code API → Node.js built-ins → SpecPress library (`lib/`)
 
 ### 1.6.6 Anti-patterns to avoid
 
-- ❌ Implementing conversion logic in the extension — delegate to specpress
+- ❌ Implementing conversion logic in the extension — delegate to the SpecPress library
 - ❌ Scattered module-level `let` variables — use StateManager
 - ❌ Hardcoded path separators — use `path.join()`
 - ❌ Ignoring user cancellation (null from dialogs/pickers) — always check and return early

@@ -1,7 +1,20 @@
 node_modules/
 *.vsix
 
+# Locally built VSIX packages (npm run release / npm run package)
+vsix/
+
+# TypeScript compiled output (npm run build)
+dist/
+
 .vscode-test/
 
 # Generated DOCX files in test/docx-diff/
 test/docx-diff/*.docx
+
+# Library test/CLI output
+public/
+output/
+test-output/
+test-scripts/
+*.log

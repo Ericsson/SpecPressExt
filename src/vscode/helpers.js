@@ -2,7 +2,7 @@ const vscode = require('vscode')
 const fs = require('fs')
 const path = require('path')
 const { execSync, execFileSync } = require('child_process')
-const { getGitLog, getRepoRoot, collectFiles, collectFilesFromCommit, insertOmittedMarkers, findWinword } = require('specpress')
+const { getGitLog, getRepoRoot, collectFiles, collectFilesFromCommit, insertOmittedMarkers, findWinword } = require('../../lib')
 
 const NOT_CONFIGURED_MSG = 'SpecPress: specpress.specificationRootPath is not configured. Set it in workspace settings to enable SpecPress features.'
 
@@ -45,7 +45,7 @@ async function showExportNotification(message, folderPath, filePath) {
  *
  * The resolver's rootDir must cover both the spec tree and the "cached/" diagram
  * directory, which specpress always places as a *sibling* of the spec root (see
- * svgCacheDir in specpress/lib/common/diagramCache.js) — regardless of git. When the
+ * svgCacheDir in lib/common/diagramCache.js) — regardless of git. When the
  * folder is a git repository, the actual repo root (via `git rev-parse --show-toplevel`)
  * almost always covers that sibling directory too, since the spec root is normally a
  * subfolder of the repo. But without git (a plain local folder, no .git present), there
@@ -468,7 +468,7 @@ function collectFilesFromCommitUris(repoRoot, uris, commit) {
  * @returns {Function} Async function `(codes) => svgs[]`.
  */
 function makeMermaidRenderer(mermaidConfig, mermaidBundlePath, specRoot) {
-  const { renderMermaidCached } = require('specpress')
+  const { renderMermaidCached } = require('../../lib')
   const { renderMermaidViaWebview } = require('./mermaidWebviewRenderer')
   return (codes) => renderMermaidCached(
     codes, mermaidConfig, specRoot,
@@ -629,7 +629,7 @@ async function pickVersions(repoRoot, basePrompt, comparePrompt, maxVersions = 2
  * will be skipped. The message includes a link to the installation page.
  */
 function warnIfMscgenMissing() {
-  const { findMscgen } = require('specpress')
+  const { findMscgen } = require('../../lib')
   if (!findMscgen()) {
     vscode.window.showWarningMessage(
       'msc-gen not found — MSC-Gen diagrams will not be rendered. ' +
@@ -643,12 +643,34 @@ function warnIfMscgenMissing() {
   }
 }
 
+/**
+ * Asks which sections a DIFF export should contain.
+ * @returns {Promise<boolean|null>} true = only the changed (sub-)sections,
+ *   false = all selected sections, null = cancelled.
+ */
+async function pickDiffSectionScope() {
+  const choice = await vscode.window.showQuickPick([
+    {
+      label: 'Only changed sections',
+      description: 'Unchanged (sub-)sections are replaced by "=== unmodified sections omitted ==="',
+      value: true
+    },
+    {
+      label: 'All selected sections',
+      description: 'Changed and unchanged sections',
+      value: false
+    }
+  ], { placeHolder: 'Sections to include in the DIFF' })
+  return choice ? choice.value : null
+}
+
 module.exports = {
   NOT_CONFIGURED_MSG,
   formatExportTimestamp,
   showExportNotification,
   pickCommit,
   pickVersions,
+  pickDiffSectionScope,
   collectFilesFromUris,
   collectFilesFromCommitUris,
   insertOmittedMarkers,

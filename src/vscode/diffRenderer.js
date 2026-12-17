@@ -1,5 +1,28 @@
 const path = require('path')
-const { concatenateFiles, collectFilesFromCommit, diffHtml } = require('specpress')
+const { concatenateFiles, diffHtml, selectBaselineWindow } = require('../../lib')
+
+/** Normalised map key for a file path (separators and case). */
+const normalizePath = (p) => path.normalize(p).replace(/\\/g, '/').toLowerCase()
+
+/**
+ * Splits concatenated markdown (with `<!-- FILE: path -->` markers) into the text of
+ * each file, without the auto-generated folder headings.
+ * @param {string} content
+ * @returns {Map<string, string>} normalised path → markdown
+ */
+function splitByFileMarkers(content) {
+  const texts = new Map()
+  const re = /<!-- FILE: (.+?) -->\n/g
+  const marks = []
+  let m
+  while ((m = re.exec(content || '')) !== null) marks.push({ file: m[1], start: m.index + m[0].length, at: m.index })
+  marks.forEach((mk, i) => {
+    const end = i + 1 < marks.length ? marks[i + 1].at : content.length
+    const text = content.substring(mk.start, end).replace(/<!-- AUTO-HEADING -->\n#+ [^\n]*\n\n/g, '')
+    texts.set(normalizePath(mk.file), text)
+  })
+  return texts
+}
 
 /**
  * Applies change tracking by diffing baseline vs current rendered HTML.
@@ -22,22 +45,26 @@ function applyDiff(state, handler, config, currentHtml, content, filePath, files
 
   // -- Step 1: Retrieve baseline content --
   let baselineContent = ''
+  let trimUnmatchedBaselineEdges = false
   if (filePath) {
     baselineContent = resolver.readFileOrNull(filePath, 'utf8') || ''
   } else if (files) {
-    // Collect files from the baseline commit independently — don't filter current
-    // file list, which misses renamed/deleted files from the baseline version.
-
-    // Get all body files (md, asn, ...) from the baseline's FileResolver:
-    let baselineFiles = resolver.listSpecFiles(true, true)
-
-    // Filter to files in the current range (to handle renames/deletes)
-    let firstCurrentFile = path.relative(state.currentResolver.specRoot, files[0])
-    let lastCurrentFile = path.relative(state.currentResolver.specRoot, files[files.length - 1])
-    baselineFiles = baselineFiles.filter(f => (
-      f >= firstCurrentFile &&
-      f <= lastCurrentFile)
-    )
+    // Select the baseline files that correspond to the current window. The selection is
+    // range-based (document order) so renamed, added, removed and split files are found,
+    // and it crawls outwards to the window's first/last headings to cover renumbering.
+    // Baseline sections that end up outside the window are trimmed by diffHtml.
+    const currentRoot = state.currentResolver.specRoot
+    const rel = (f) => path.relative(currentRoot, f)
+    const next = state.contextFiles && state.contextEndIdx >= 0 ? state.contextFiles[state.contextEndIdx + 1] : null
+    const currentTexts = splitByFileMarkers(content)
+    const baselineFiles = selectBaselineWindow({
+      windowFiles: files.map(rel),
+      nextFile: next ? rel(next) : null,
+      baselineFiles: resolver.listSpecFiles(true, true),
+      readCurrent: (r) => currentTexts.get(normalizePath(path.join(currentRoot, r))) || '',
+      readBaseline: (r) => resolver.readFileOrNull(path.join(resolver.specRootAbsLocal, r), 'utf8') || '',
+    })
+    trimUnmatchedBaselineEdges = true
 
     // Concatenate baseline files (as they existed in the baseline commit):
     const baselineFilesAbsLocal = baselineFiles.map(f => path.join(resolver.specRootAbsLocal, f))
@@ -48,20 +75,12 @@ function applyDiff(state, handler, config, currentHtml, content, filePath, files
 
   if (!baselineContent) return currentHtml
 
-  // -- Step 2: Resolve JsonTable links from the baseline --
+  // -- Step 2: Normalize line endings --
+  // [JsonTable](….json) links need no special handling here: the renderer reads the
+  // linked JSON through the render's FileResolver, i.e. from the baseline version for
+  // the baseline render. (A former textual replacement of such links also hit link
+  // text inside inline code and corrupted the following markdown.)
   baselineContent = baselineContent.replace(/\r\n/g, '\n')
-  baselineContent = baselineContent.replace(/\[JsonTable\]\(([^)]+\.json)\)/g, (match, jsonRelPath, offset) => {
-    try {
-      const beforeMatch = baselineContent.substring(0, offset)
-      const fileComment = beforeMatch.match(/<!-- FILE: (.+?) -->/g)
-      const lastFile = fileComment ? fileComment[fileComment.length - 1].match(/<!-- FILE: (.+?) -->/)[1] : (filePath || (files && files[0]) || '')
-      const dir = path.dirname(lastFile)
-      const jsonPath = path.isAbsolute(jsonRelPath) ? jsonRelPath : path.join(dir, jsonRelPath)
-      const baselineJson = resolver.readFileOrNull(jsonPath, 'utf8')
-      if (baselineJson) return '```jsonTable\n' + baselineJson + '\n```'
-    } catch (e) { /* fall through */ }
-    return match
-  })
 
   // -- Step 3: Resolve baseline front page data --
   const frontPageData = renderOpts.frontPageData || null
@@ -87,6 +106,7 @@ function applyDiff(state, handler, config, currentHtml, content, filePath, files
     currentFileResolver: handler.fileResolver || null,
     frontPageData: baselineFrontPageData,
     crCoverPageData,
+    trimUnmatchedBaselineEdges,
   })
 
   // -- Step 6: Re-inject data-source-file attributes for scroll sync --

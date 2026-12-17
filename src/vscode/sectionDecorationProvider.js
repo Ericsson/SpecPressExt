@@ -1,5 +1,5 @@
 const vscode = require('vscode')
-const { extractSectionNumber } = require('specpress')
+const { extractSectionNumber } = require('../../lib')
 
 /**
  * Provides explorer tooltip decorations showing the derived section number

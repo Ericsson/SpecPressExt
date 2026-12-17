@@ -1,5 +1,8 @@
 name: Build and Release VSIX
 
+# Started by `npm run deploy`, which pushes the tag v<version> (the version in package.json) on main.
+# Builds and tests the VSIX on a clean runner, attaches it to a GitHub Release and publishes it to Open VSX.
+
 on:
   push:
     tags:
@@ -13,40 +16,37 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          fetch-depth: 0 # full history, to check that the tagged commit is on main
 
       - uses: actions/setup-node@v4
         with:
           node-version: 20
 
-      - name: Set version from tag
-        run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
+      - name: Check tag, version and branch
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the version $VERSION in package.json."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::The tagged commit is not on main."
+            exit 1
+          fi
 
-      - run: npm install --omit=optional
-
-      - name: Ensure latest specpress
-        run: npm update specpress
+      - run: npm ci
 
       - run: npm test
 
       - name: Package VSIX
         run: |
-          npm prune --omit=dev --omit=optional
           sed -i 's|](images/|](https://raw.githubusercontent.com/Ericsson/SpecPressExt/main/images/|g' README.md
-          npx @vscode/vsce package --no-rewrite-relative-links --allow-missing-repository
+          npm run package
 
       - name: Upload VSIX to Release
         uses: softprops/action-gh-release@v2
         with:
-          files: '*.vsix'
+          files: 'vsix/*.vsix'
 
       - name: Publish to Open VSX
-        run: npx ovsx publish *.vsix -p ${{ secrets.OVSX_TOKEN }}
-
-      - name: Commit updated version to main
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add package.json
-          git commit -m "chore: bump version to ${GITHUB_REF_NAME#v} [skip ci]" || true
-          git push origin main
+        run: npx ovsx publish vsix/*.vsix -p ${{ secrets.OVSX_TOKEN }}
