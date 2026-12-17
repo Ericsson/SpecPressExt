@@ -22,6 +22,7 @@ vsix/
 lib/ran4/**/*.ts
 dist/test/
 dist/**/*.map
+dist/**/*.d.ts
 
 # Images are loaded from GitHub via absolute URLs in README; only logo.png is needed
 images/
@@ -33,7 +34,7 @@ images/
 node_modules/@types/
 node_modules/**/test/
 node_modules/**/tests/
-node_modules/**/*.d.ts
+node_modules/**/*.ts
 node_modules/**/*.map
 node_modules/**/CHANGELOG*
 node_modules/**/HISTORY*

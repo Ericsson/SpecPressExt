@@ -98,11 +98,11 @@ const tmpDir = require('os').tmpdir()
 const timestamp = Date.now()
 const specRootPath = path.join(repoPath, specRoot)
 
-const { collectFiles, concatenateFiles } = require('specpress/lib/common/specProcessor')
-const { collectFilesFromCommit } = require('specpress/lib/common/gitHelpers')
-const { Md2Docx } = require('specpress/lib/md2docx/md2docx')
-const { createLocalResolver, createCommitResolver } = require('specpress/lib/common/fileResolver')
-const { mergeDocxVersions } = require('specpress/lib/common/docxMerge')
+const { collectFiles, concatenateFiles } = require('../lib/common/specProcessor')
+const { collectFilesFromCommit } = require('../lib/common/gitHelpers')
+const { Md2Docx } = require('../lib/md2docx/md2docx')
+const { createLocalResolver, createCommitResolver } = require('../lib/common/fileResolver')
+const { mergeDocxVersions } = require('../lib/common/docxMerge')
 
 async function generateDocx() {
   console.log('\nGenerating DOCX files...')

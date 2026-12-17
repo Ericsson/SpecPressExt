@@ -22,10 +22,7 @@ jobs:
       - name: Set version from tag
         run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
 
-      - run: npm install --omit=optional
-
-      - name: Ensure latest specpress
-        run: npm update specpress
+      - run: npm ci
 
       - run: npm test
 
