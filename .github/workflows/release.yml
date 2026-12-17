@@ -38,6 +38,15 @@ jobs:
 
       - run: npm test
 
+      # The VSIX is packaged from this working tree: files written by the tests would end up in it.
+      - name: Check that the tests left no files in the working tree
+        run: |
+          LEFTOVERS=$(git status --porcelain --untracked-files=all)
+          if [ -n "$LEFTOVERS" ]; then
+            echo "::error::The tests created or modified files in the repository:"
+            echo "$LEFTOVERS"
+            exit 1
+          fi
       - name: Package VSIX
         run: |
           sed -i 's|](images/|](https://raw.githubusercontent.com/Ericsson/SpecPressExt/main/images/|g' README.md

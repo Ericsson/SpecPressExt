@@ -1,8 +1,16 @@
-const { test, describe } = require('node:test')
+const { test, describe, after } = require('node:test')
 const assert = require('assert')
+const fs = require('fs')
+const os = require('os')
+const path = require('path')
 const { Md2Html } = require('../../../lib/md2html/md2html')
 
-const ROOT = 'c:/spec'
+// The spec root must be a real, writable temp location: mermaid fences in these tests are rendered
+// and cached in <parent of ROOT>/cached. A fake root like 'c:/spec' wrote to C:\cached on Windows and,
+// on Linux (relative path), created a 'c:/cached' folder in the repo that ended up in the VSIX.
+const TEST_DIR = path.join(os.tmpdir(), `specpress-sectionNumbering-test-${process.pid}`)
+const ROOT = path.join(TEST_DIR, 'spec').replace(/\\/g, '/')
+after(() => fs.rmSync(TEST_DIR, { recursive: true, force: true }))
 
 function headings(html) {
   const re = /<h(\d)[^>]*>(.*?)<\/h\1>/g
@@ -30,19 +38,19 @@ describe('derivation from file path', () => {
 
   test('derivedSectionNumber from nested path', () => {
     const h = new Md2Html({ specRootPath: ROOT })
-    const html = h.renderBody('## x.x Test', false, null, 'c:/spec/05_Architecture/01_Overview.md')
+    const html = h.renderBody('## x.x Test', false, null, ROOT + '/05_Architecture/01_Overview.md')
     assert.ok(html.includes('5.1'), `Expected 5.1 in: ${html}`)
   })
 
   test('derivedSectionNumber with zero-prefixed folder skipped', () => {
     const h = new Md2Html({ specRootPath: ROOT })
-    const html = h.renderBody('# x Test', false, null, 'c:/spec/06_Procedures/00_intro.md')
+    const html = h.renderBody('# x Test', false, null, ROOT + '/06_Procedures/00_intro.md')
     assert.ok(html.includes('6'), `Expected 6 in: ${html}`)
   })
 
   test('derivedSectionNumber three levels deep', () => {
     const h = new Md2Html({ specRootPath: ROOT })
-    const html = h.renderBody('### x.x.x Test', false, null, 'c:/spec/05_Architecture/03_Interfaces/01_API.md')
+    const html = h.renderBody('### x.x.x Test', false, null, ROOT + '/05_Architecture/03_Interfaces/01_API.md')
     assert.ok(html.includes('5.3.1'), `Expected 5.3.1 in: ${html}`)
   })
 
@@ -53,28 +61,28 @@ describe('placeholder replacement at derived level', () => {
 
   test('replaces x.x placeholder at matching level', () => {
     const h = new Md2Html({ specRootPath: ROOT })
-    const html = h.renderBody('## x.x Overview', false, null, 'c:/spec/05_Architecture/01_Overview.md')
+    const html = h.renderBody('## x.x Overview', false, null, ROOT + '/05_Architecture/01_Overview.md')
     const h1 = headings(html)[0]
     assert.strictEqual(h1.text, '5.1 Overview')
   })
 
   test('appends derivedSectionHeading when actualHeadingName is empty', () => {
     const h = new Md2Html({ specRootPath: ROOT })
-    const html = h.renderBody('## x.x', false, null, 'c:/spec/05_Architecture/01_Overview.md')
+    const html = h.renderBody('## x.x', false, null, ROOT + '/05_Architecture/01_Overview.md')
     const h1 = headings(html)[0]
     assert.strictEqual(h1.text, '5.1 Overview')
   })
 
   test('single x placeholder at level 1', () => {
     const h = new Md2Html({ specRootPath: ROOT })
-    const html = h.renderBody('# x', false, null, 'c:/spec/06_Procedures/00_intro.md')
+    const html = h.renderBody('# x', false, null, ROOT + '/06_Procedures/00_intro.md')
     const h1 = headings(html)[0]
     assert.strictEqual(h1.text, '6 intro')
   })
 
   test('single x placeholder with name keeps name', () => {
     const h = new Md2Html({ specRootPath: ROOT })
-    const html = h.renderBody('# x Procedures', false, null, 'c:/spec/06_Procedures/00_intro.md')
+    const html = h.renderBody('# x Procedures', false, null, ROOT + '/06_Procedures/00_intro.md')
     const h1 = headings(html)[0]
     assert.strictEqual(h1.text, '6 Procedures')
   })
@@ -86,7 +94,7 @@ describe('placeholder replacement at deeper levels', () => {
 
   test('replaces x.x.N placeholder at deeper level', () => {
     const h = new Md2Html({ specRootPath: ROOT })
-    const html = h.renderBody('## x.x Overview\n### x.x.1 Details\n### x.x.2 More', false, null, 'c:/spec/05_Architecture/01_Overview.md')
+    const html = h.renderBody('## x.x Overview\n### x.x.1 Details\n### x.x.2 More', false, null, ROOT + '/05_Architecture/01_Overview.md')
     const hs = headings(html)
     assert.strictEqual(hs[1].text, '5.1.1 Details')
     assert.strictEqual(hs[2].text, '5.1.2 More')
@@ -94,14 +102,14 @@ describe('placeholder replacement at deeper levels', () => {
 
   test('replaces x.x.N.M placeholder two levels deeper', () => {
     const h = new Md2Html({ specRootPath: ROOT })
-    const html = h.renderBody('## x.x Title\n### x.x.1 Sub\n#### x.x.1.1 Deep', false, null, 'c:/spec/05_Architecture/01_Overview.md')
+    const html = h.renderBody('## x.x Title\n### x.x.1 Sub\n#### x.x.1.1 Deep', false, null, ROOT + '/05_Architecture/01_Overview.md')
     const hs = headings(html)
     assert.strictEqual(hs[2].text, '5.1.1.1 Deep')
   })
 
   test('three-level derived with deeper placeholder', () => {
     const h = new Md2Html({ specRootPath: ROOT })
-    const html = h.renderBody('### x.x.x API\n#### x.x.x.1 Endpoints', false, null, 'c:/spec/05_Architecture/03_Interfaces/01_API.md')
+    const html = h.renderBody('### x.x.x API\n#### x.x.x.1 Endpoints', false, null, ROOT + '/05_Architecture/03_Interfaces/01_API.md')
     const hs = headings(html)
     assert.strictEqual(hs[0].text, '5.3.1 API')
     assert.strictEqual(hs[1].text, '5.3.1.1 Endpoints')
@@ -114,28 +122,28 @@ describe('E.R.R.O.R injection', () => {
 
   test('no placeholder found → heading unchanged', () => {
     const h = new Md2Html({ specRootPath: ROOT })
-    const html = h.renderBody('### Just a heading', false, null, 'c:/spec/05_Architecture/01_Overview.md')
+    const html = h.renderBody('### Just a heading', false, null, ROOT + '/05_Architecture/01_Overview.md')
     const h1 = headings(html)[0]
     assert.strictEqual(h1.text, 'Just a heading')
   })
 
   test('manual section number without placeholder → E.R.R.O.R', () => {
     const h = new Md2Html({ specRootPath: ROOT })
-    const html = h.renderBody('## 2.3 My heading', false, null, 'c:/spec/05_Architecture/01_Overview.md')
+    const html = h.renderBody('## 2.3 My heading', false, null, ROOT + '/05_Architecture/01_Overview.md')
     const h1 = headings(html)[0]
     assert.ok(h1.text.includes('E.R.R.O.R'), `Expected E.R.R.O.R in: ${h1.text}`)
   })
 
   test('manual single-level number without placeholder → E.R.R.O.R', () => {
     const h = new Md2Html({ specRootPath: ROOT })
-    const html = h.renderBody('# 2 My heading', false, null, 'c:/spec/05_Architecture/01_Overview.md')
+    const html = h.renderBody('# 2 My heading', false, null, ROOT + '/05_Architecture/01_Overview.md')
     const h1 = headings(html)[0]
     assert.ok(h1.text.includes('E.R.R.O.R'), `Expected E.R.R.O.R in: ${h1.text}`)
   })
 
   test('styleHeadingLevel < derivedHeadingLevel → E.R.R.O.R', () => {
     const h = new Md2Html({ specRootPath: ROOT })
-    const html = h.renderBody('# x Big heading', false, null, 'c:/spec/05_Architecture/01_Overview.md')
+    const html = h.renderBody('# x Big heading', false, null, ROOT + '/05_Architecture/01_Overview.md')
     const h1 = headings(html)[0]
     assert.ok(h1.text.includes('E.R.R.O.R'), `Expected E.R.R.O.R in: ${h1.text}`)
   })
@@ -143,14 +151,14 @@ describe('E.R.R.O.R injection', () => {
   test('styleHeadingLevel != actualHeadingLevel → E.R.R.O.R', () => {
     // x.x.x.1 has actualHeadingLevel=4 but ### is styleLevel=3
     const h = new Md2Html({ specRootPath: ROOT })
-    const html = h.renderBody('### x.x.x.1 Wrong', false, null, 'c:/spec/05_Architecture/03_Interfaces/01_API.md')
+    const html = h.renderBody('### x.x.x.1 Wrong', false, null, ROOT + '/05_Architecture/03_Interfaces/01_API.md')
     const h1 = headings(html)[0]
     assert.ok(h1.text.includes('E.R.R.O.R'), `Expected E.R.R.O.R in: ${h1.text}`)
   })
 
   test('second heading at derivedHeadingLevel → E.R.R.O.R', () => {
     const h = new Md2Html({ specRootPath: ROOT })
-    const html = h.renderBody('## x.x First\n## x.x Second', false, null, 'c:/spec/05_Architecture/02_Components.md')
+    const html = h.renderBody('## x.x First\n## x.x Second', false, null, ROOT + '/05_Architecture/02_Components.md')
     const hs = headings(html)
     assert.strictEqual(hs[0].text, '5.2 First')
     assert.ok(hs[1].text.includes('E.R.R.O.R'), `Expected E.R.R.O.R in second heading: ${hs[1].text}`)
@@ -158,7 +166,7 @@ describe('E.R.R.O.R injection', () => {
 
   test('file outside root → placeholder headings get E.R.R.O.R, plain headings unchanged', () => {
     const h = new Md2Html({ specRootPath: ROOT })
-    const html = h.renderBody('## x.x Title\n### Plain heading', false, null, 'c:/other/file.md')
+    const html = h.renderBody('## x.x Title\n### Plain heading', false, null, TEST_DIR.replace(/\\/g, '/') + '/other/file.md')
     const hs = headings(html)
     assert.ok(hs[0].text.includes('E.R.R.O.R'), `Expected E.R.R.O.R in: ${hs[0].text}`)
     assert.strictEqual(hs[1].text, 'Plain heading')
@@ -166,7 +174,7 @@ describe('E.R.R.O.R injection', () => {
 
   test('empty derivedSectionNumber → placeholder heading gets E.R.R.O.R', () => {
     const h = new Md2Html({ specRootPath: ROOT })
-    const html = h.renderBody('## x.x Title', false, null, 'c:/spec/annex/notes.md')
+    const html = h.renderBody('## x.x Title', false, null, ROOT + '/annex/notes.md')
     const h1 = headings(html)[0]
     assert.ok(h1.text.includes('E.R.R.O.R'), `Expected E.R.R.O.R in: ${h1.text}`)
   })
@@ -174,7 +182,7 @@ describe('E.R.R.O.R injection', () => {
   test('placeholder has more x components than derivedHeadingLevel → E.R.R.O.R', () => {
     // derived: 2, derivedLevel: 1, but x.x has 2 x-components
     const h = new Md2Html({ specRootPath: ROOT })
-    const html = h.renderBody('## x.x Specification', false, null, 'c:/spec/02_Specification_Modernization/00_Heading.md')
+    const html = h.renderBody('## x.x Specification', false, null, ROOT + '/02_Specification_Modernization/00_Heading.md')
     const h1 = headings(html)[0]
     assert.ok(h1.text.includes('E.R.R.O.R'), `Expected E.R.R.O.R in: ${h1.text}`)
   })
@@ -186,28 +194,28 @@ describe('derivedSectionHeading auto-append', () => {
 
   test('empty name after x.x → appends file-derived heading', () => {
     const h = new Md2Html({ specRootPath: ROOT })
-    const html = h.renderBody('## x.x', false, null, 'c:/spec/05_Architecture/02_Components.md')
+    const html = h.renderBody('## x.x', false, null, ROOT + '/05_Architecture/02_Components.md')
     const h1 = headings(html)[0]
     assert.strictEqual(h1.text, '5.2 Components')
   })
 
   test('empty name after x.x.x → appends file-derived heading', () => {
     const h = new Md2Html({ specRootPath: ROOT })
-    const html = h.renderBody('### x.x.x', false, null, 'c:/spec/05_Architecture/03_Interfaces/01_API.md')
+    const html = h.renderBody('### x.x.x', false, null, ROOT + '/05_Architecture/03_Interfaces/01_API.md')
     const h1 = headings(html)[0]
     assert.strictEqual(h1.text, '5.3.1 API')
   })
 
   test('non-empty name after x.x → keeps original name', () => {
     const h = new Md2Html({ specRootPath: ROOT })
-    const html = h.renderBody('## x.x My Title', false, null, 'c:/spec/05_Architecture/02_Components.md')
+    const html = h.renderBody('## x.x My Title', false, null, ROOT + '/05_Architecture/02_Components.md')
     const h1 = headings(html)[0]
     assert.strictEqual(h1.text, '5.2 My Title')
   })
 
   test('italic heading name after x.x → no file-derived append', () => {
     const h = new Md2Html({ specRootPath: ROOT })
-    const html = h.renderBody('## x.x *Italic Title*', false, null, 'c:/spec/05_Architecture/02_Components.md')
+    const html = h.renderBody('## x.x *Italic Title*', false, null, ROOT + '/05_Architecture/02_Components.md')
     const h1 = headings(html)[0]
     assert.ok(!h1.text.includes('Components'), `Should not append file name, got: ${h1.text}`)
     assert.ok(h1.text.includes('Italic Title'), `Should keep italic title, got: ${h1.text}`)
@@ -215,7 +223,7 @@ describe('derivedSectionHeading auto-append', () => {
 
   test('bold heading name after x.x → no file-derived append', () => {
     const h = new Md2Html({ specRootPath: ROOT })
-    const html = h.renderBody('## x.x **Bold Title**', false, null, 'c:/spec/05_Architecture/02_Components.md')
+    const html = h.renderBody('## x.x **Bold Title**', false, null, ROOT + '/05_Architecture/02_Components.md')
     const h1 = headings(html)[0]
     assert.ok(!h1.text.includes('Components'), `Should not append file name, got: ${h1.text}`)
     assert.ok(h1.text.includes('Bold Title'), `Should keep bold title, got: ${h1.text}`)
@@ -229,11 +237,11 @@ describe('multi-file mode', () => {
   test('injects section numbers per file in multi-file content', () => {
     const h = new Md2Html({ specRootPath: ROOT })
     const content = [
-      '<!-- FILE: c:/spec/05_Architecture/01_Overview.md -->',
+      '<!-- FILE: ' + ROOT + '/05_Architecture/01_Overview.md -->',
       '## x.x Overview',
       '### x.x.1 Details',
       '',
-      '<!-- FILE: c:/spec/05_Architecture/02_Components.md -->',
+      '<!-- FILE: ' + ROOT + '/05_Architecture/02_Components.md -->',
       '## x.x Components',
       '### x.x.1 First',
     ].join('\n')
@@ -248,10 +256,10 @@ describe('multi-file mode', () => {
   test('multi-file resets duplicate-at-derived-level counter per file', () => {
     const h = new Md2Html({ specRootPath: ROOT })
     const content = [
-      '<!-- FILE: c:/spec/05_Architecture/01_Overview.md -->',
+      '<!-- FILE: ' + ROOT + '/05_Architecture/01_Overview.md -->',
       '## x.x Overview',
       '',
-      '<!-- FILE: c:/spec/05_Architecture/02_Components.md -->',
+      '<!-- FILE: ' + ROOT + '/05_Architecture/02_Components.md -->',
       '## x.x Components',
     ].join('\n')
     const html = h.renderBody(content, false)
@@ -268,7 +276,7 @@ describe('feature disabled', () => {
 
   test('no specRootPath → headings unchanged', () => {
     const h = new Md2Html({})
-    const html = h.renderBody('## x.x Title', false, null, 'c:/spec/05_Architecture/01_Overview.md')
+    const html = h.renderBody('## x.x Title', false, null, ROOT + '/05_Architecture/01_Overview.md')
     const h1 = headings(html)[0]
     assert.strictEqual(h1.text, 'x.x Title')
   })
@@ -280,13 +288,13 @@ describe('ASN files via asnToMarkdown', () => {
 
   test('asnToMarkdown generates correct x-placeholder for level 2', () => {
     const { asnToMarkdown } = require('../../../lib/md2html/handlers/asnHandler')
-    const md = asnToMarkdown('MyModule DEFINITIONS ::= BEGIN\nEND', ROOT, 'c:/spec/05_Architecture/01_Module.asn')
+    const md = asnToMarkdown('MyModule DEFINITIONS ::= BEGIN\nEND', ROOT, ROOT + '/05_Architecture/01_Module.asn')
     assert.ok(md.startsWith('## x.x'), `Expected ## x.x prefix, got: ${md.split('\n')[0]}`)
   })
 
   test('asnToMarkdown generates correct x-placeholder for level 3', () => {
     const { asnToMarkdown } = require('../../../lib/md2html/handlers/asnHandler')
-    const md = asnToMarkdown('MyModule DEFINITIONS ::= BEGIN\nEND', ROOT, 'c:/spec/05_Architecture/03_Interfaces/01_Module.asn')
+    const md = asnToMarkdown('MyModule DEFINITIONS ::= BEGIN\nEND', ROOT, ROOT + '/05_Architecture/03_Interfaces/01_Module.asn')
     assert.ok(md.startsWith('### x.x.x'), `Expected ### x.x.x prefix, got: ${md.split('\n')[0]}`)
   })
 
@@ -300,7 +308,7 @@ describe('ASN files via asnToMarkdown', () => {
     const h = new Md2Html({ specRootPath: ROOT })
     const { concatenateFiles } = require('../../../lib/common/specProcessor')
     const content = concatenateFiles(
-      ['c:/spec/05_Architecture/01_Module.asn'],
+      [ROOT + '/05_Architecture/01_Module.asn'],
       () => 'MyModule DEFINITIONS ::= BEGIN\nEND',
       ROOT
     )
@@ -319,7 +327,7 @@ describe('figure caption placeholder replacement', () => {
   test('figure caption: replaces placeholder at matching section level', () => {
     const h = new Md2Html({ specRootPath: ROOT })
     const md = '## x.x Overview\n\n```mermaid\ngraph TD\n```\n\nFigure x.x-1: My diagram'
-    const html = h.renderBody(md, false, null, 'c:/spec/05_Architecture/01_Overview.md')
+    const html = h.renderBody(md, false, null, ROOT + '/05_Architecture/01_Overview.md')
     const caps = captions(html, 'figure-caption')
     assert.strictEqual(caps[0], 'Figure 5.1-1: My diagram')
   })
@@ -327,7 +335,7 @@ describe('figure caption placeholder replacement', () => {
   test('figure caption: replaces placeholder at deeper section level', () => {
     const h = new Md2Html({ specRootPath: ROOT })
     const md = '## x.x Overview\n### x.x.1 Details\n\n```mermaid\ngraph TD\n```\n\nFigure x.x.x-1: Detail diagram'
-    const html = h.renderBody(md, false, null, 'c:/spec/05_Architecture/01_Overview.md')
+    const html = h.renderBody(md, false, null, ROOT + '/05_Architecture/01_Overview.md')
     const caps = captions(html, 'figure-caption')
     assert.strictEqual(caps[0], 'Figure 5.1.1-1: Detail diagram')
   })
@@ -335,7 +343,7 @@ describe('figure caption placeholder replacement', () => {
   test('figure caption: placeholder level too low → E.R.R.O.R', () => {
     const h = new Md2Html({ specRootPath: ROOT })
     const md = '## x.x Overview\n### x.x.1 Details\n\n```mermaid\ngraph TD\n```\n\nFigure x.x-1: Wrong level'
-    const html = h.renderBody(md, false, null, 'c:/spec/05_Architecture/01_Overview.md')
+    const html = h.renderBody(md, false, null, ROOT + '/05_Architecture/01_Overview.md')
     const caps = captions(html, 'figure-caption')
     assert.ok(caps[0].includes('E.R.R.O.R'), `Expected E.R.R.O.R in: ${caps[0]}`)
   })
@@ -343,7 +351,7 @@ describe('figure caption placeholder replacement', () => {
   test('figure caption: placeholder level too high → E.R.R.O.R', () => {
     const h = new Md2Html({ specRootPath: ROOT })
     const md = '## x.x Overview\n\n```mermaid\ngraph TD\n```\n\nFigure x.x.x-1: Wrong level'
-    const html = h.renderBody(md, false, null, 'c:/spec/05_Architecture/01_Overview.md')
+    const html = h.renderBody(md, false, null, ROOT + '/05_Architecture/01_Overview.md')
     const caps = captions(html, 'figure-caption')
     assert.ok(caps[0].includes('E.R.R.O.R'), `Expected E.R.R.O.R in: ${caps[0]}`)
   })
@@ -351,7 +359,7 @@ describe('figure caption placeholder replacement', () => {
   test('figure caption: before any heading → E.R.R.O.R', () => {
     const h = new Md2Html({ specRootPath: ROOT })
     const md = '```mermaid\ngraph TD\n```\n\nFigure x.x-1: No heading yet'
-    const html = h.renderBody(md, false, null, 'c:/spec/05_Architecture/01_Overview.md')
+    const html = h.renderBody(md, false, null, ROOT + '/05_Architecture/01_Overview.md')
     const caps = captions(html, 'figure-caption')
     assert.ok(caps[0].includes('E.R.R.O.R'), `Expected E.R.R.O.R in: ${caps[0]}`)
   })
@@ -359,7 +367,7 @@ describe('figure caption placeholder replacement', () => {
   test('figure caption: no placeholder (starts with digit) → unchanged', () => {
     const h = new Md2Html({ specRootPath: ROOT })
     const md = '## x.x Overview\n\n```mermaid\ngraph TD\n```\n\nFigure 23: Some text'
-    const html = h.renderBody(md, false, null, 'c:/spec/05_Architecture/01_Overview.md')
+    const html = h.renderBody(md, false, null, ROOT + '/05_Architecture/01_Overview.md')
     const caps = captions(html, 'figure-caption')
     assert.strictEqual(caps[0], 'Figure 23: Some text')
   })
@@ -367,7 +375,7 @@ describe('figure caption placeholder replacement', () => {
   test('figure caption: feature disabled → unchanged', () => {
     const h = new Md2Html({})
     const md = '## x.x Overview\n\n```mermaid\ngraph TD\n```\n\nFigure x.x-1: My diagram'
-    const html = h.renderBody(md, false, null, 'c:/spec/05_Architecture/01_Overview.md')
+    const html = h.renderBody(md, false, null, ROOT + '/05_Architecture/01_Overview.md')
     const caps = captions(html, 'figure-caption')
     assert.strictEqual(caps[0], 'Figure x.x-1: My diagram')
   })
@@ -380,7 +388,7 @@ describe('table caption placeholder replacement', () => {
   test('table caption: replaces placeholder at matching section level', () => {
     const h = new Md2Html({ specRootPath: ROOT })
     const md = '## x.x Overview\n\nTable x.x-1: My table\n\n| A | B |\n|---|---|\n| 1 | 2 |'
-    const html = h.renderBody(md, false, null, 'c:/spec/05_Architecture/01_Overview.md')
+    const html = h.renderBody(md, false, null, ROOT + '/05_Architecture/01_Overview.md')
     const caps = captions(html, 'table-caption')
     assert.strictEqual(caps[0], 'Table 5.1-1: My table')
   })
@@ -388,7 +396,7 @@ describe('table caption placeholder replacement', () => {
   test('table caption: no placeholder → unchanged', () => {
     const h = new Md2Html({ specRootPath: ROOT })
     const md = '## x.x Overview\n\nTable 7: My table\n\n| A | B |\n|---|---|\n| 1 | 2 |'
-    const html = h.renderBody(md, false, null, 'c:/spec/05_Architecture/01_Overview.md')
+    const html = h.renderBody(md, false, null, ROOT + '/05_Architecture/01_Overview.md')
     const caps = captions(html, 'table-caption')
     assert.strictEqual(caps[0], 'Table 7: My table')
   })
@@ -396,7 +404,7 @@ describe('table caption placeholder replacement', () => {
   test('table caption: placeholder level mismatch → E.R.R.O.R', () => {
     const h = new Md2Html({ specRootPath: ROOT })
     const md = '## x.x Overview\n### x.x.1 Details\n\nTable x.x-1: Wrong\n\n| A | B |\n|---|---|\n| 1 | 2 |'
-    const html = h.renderBody(md, false, null, 'c:/spec/05_Architecture/01_Overview.md')
+    const html = h.renderBody(md, false, null, ROOT + '/05_Architecture/01_Overview.md')
     const caps = captions(html, 'table-caption')
     assert.ok(caps[0].includes('E.R.R.O.R'), `Expected E.R.R.O.R in: ${caps[0]}`)
   })
@@ -410,7 +418,7 @@ describe('auto-generated folder headings', () => {
     const { concatenateFiles } = require('../../../lib/common/specProcessor')
     const h = new Md2Html({ specRootPath: ROOT })
     const files = [
-      'c:/spec/01_Top/06_Lower/01_Child.md',
+      ROOT + '/01_Top/06_Lower/01_Child.md',
     ]
     const content = concatenateFiles(files, () => '### x.x.x My content', ROOT)
     const html = h.renderBody(content, false)
@@ -425,8 +433,8 @@ describe('auto-generated folder headings', () => {
     const { concatenateFiles } = require('../../../lib/common/specProcessor')
     const h = new Md2Html({ specRootPath: ROOT })
     const files = [
-      'c:/spec/01_Top/06_Lower/00_Heading.md',
-      'c:/spec/01_Top/06_Lower/01_Child.md',
+      ROOT + '/01_Top/06_Lower/00_Heading.md',
+      ROOT + '/01_Top/06_Lower/01_Child.md',
     ]
     const readFile = (f) => {
       if (f.includes('00_Heading')) return '## x.x'
@@ -445,8 +453,8 @@ describe('auto-generated folder headings', () => {
     const { concatenateFiles } = require('../../../lib/common/specProcessor')
     const h = new Md2Html({ specRootPath: ROOT })
     const files = [
-      'c:/spec/05_Arch/01_Overview.md',
-      'c:/spec/05_Arch/02_Components.md',
+      ROOT + '/05_Arch/01_Overview.md',
+      ROOT + '/05_Arch/02_Components.md',
     ]
     const readFile = (f) => {
       if (f.includes('01_')) return '## x.x Overview'
@@ -465,8 +473,8 @@ describe('auto-generated folder headings', () => {
     const { concatenateFiles } = require('../../../lib/common/specProcessor')
     const h = new Md2Html({ specRootPath: ROOT })
     const files = [
-      'c:/spec/01_Intro/01_Scope.md',
-      'c:/spec/05_Arch/01_Overview.md',
+      ROOT + '/01_Intro/01_Scope.md',
+      ROOT + '/05_Arch/01_Overview.md',
     ]
     const readFile = () => '## x.x'
     const content = concatenateFiles(files, readFile, ROOT)
@@ -482,7 +490,7 @@ describe('auto-generated folder headings', () => {
     const { concatenateFiles } = require('../../../lib/common/specProcessor')
     const h = new Md2Html({})
     const files = [
-      'c:/spec/01_Top/06_Lower/01_Child.md',
+      ROOT + '/01_Top/06_Lower/01_Child.md',
     ]
     const content = concatenateFiles(files, () => '### x.x.x My content', '')
     const html = h.renderBody(content, false)
@@ -495,7 +503,7 @@ describe('auto-generated folder headings', () => {
     const { concatenateFiles } = require('../../../lib/common/specProcessor')
     const h = new Md2Html({ specRootPath: ROOT })
     const files = [
-      'c:/spec/01_Introduction.md',
+      ROOT + '/01_Introduction.md',
     ]
     const content = concatenateFiles(files, () => '# x', ROOT)
     const html = h.renderBody(content, false)
@@ -526,17 +534,17 @@ describe('letter suffixes (sections inserted after freeze)', () => {
   })
 
   test('extractSectionNumber: suffix in file and folder names', () => {
-    assert.deepStrictEqual(extractSectionNumber('c:/spec/05_Arch/01a_Inserted.md', ROOT),
+    assert.deepStrictEqual(extractSectionNumber(ROOT + '/05_Arch/01a_Inserted.md', ROOT),
       { sectionNumber: '5.1a', sectionHeading: 'Inserted' })
-    assert.deepStrictEqual(extractSectionNumber('c:/spec/05_Arch/02b_New/01_Child.md', ROOT),
+    assert.deepStrictEqual(extractSectionNumber(ROOT + '/05_Arch/02b_New/01_Child.md', ROOT),
       { sectionNumber: '5.2b.1', sectionHeading: 'Child' })
-    assert.deepStrictEqual(extractSectionNumber('c:/spec/05_Arch/02a_New/00_Heading.md', ROOT),
+    assert.deepStrictEqual(extractSectionNumber(ROOT + '/05_Arch/02a_New/00_Heading.md', ROOT),
       { sectionNumber: '5.2a', sectionHeading: 'Heading' })
   })
 
   test('heading placeholder resolved with suffixed file number', () => {
     const h = new Md2Html({ specRootPath: ROOT })
-    const html = h.renderBody('## x.x\n### x.x.1 Details', false, null, 'c:/spec/05_Arch/01a_Inserted.md')
+    const html = h.renderBody('## x.x\n### x.x.1 Details', false, null, ROOT + '/05_Arch/01a_Inserted.md')
     const hs = headings(html)
     assert.strictEqual(hs[0].text, '5.1a Inserted')
     assert.strictEqual(hs[1].text, '5.1a.1 Details')
@@ -544,14 +552,14 @@ describe('letter suffixes (sections inserted after freeze)', () => {
 
   test('heading placeholder resolved with suffixed folder number', () => {
     const h = new Md2Html({ specRootPath: ROOT })
-    const html = h.renderBody('### x.x.x Child', false, null, 'c:/spec/05_Arch/02a_New/01_Child.md')
+    const html = h.renderBody('### x.x.x Child', false, null, ROOT + '/05_Arch/02a_New/01_Child.md')
     assert.strictEqual(headings(html)[0].text, '5.2a.1 Child')
   })
 
   test('manually appended suffix in deeper heading levels', () => {
     const h = new Md2Html({ specRootPath: ROOT })
     const md = '## x.x Overview\n### x.x.1 First\n### x.x.1a Inserted\n### x.x.1b Another\n#### x.x.1b.1 Deep\n### x.x.2 Second'
-    const hs = headings(h.renderBody(md, false, null, 'c:/spec/05_Arch/01_Overview.md'))
+    const hs = headings(h.renderBody(md, false, null, ROOT + '/05_Arch/01_Overview.md'))
     assert.deepStrictEqual(hs.map(x => x.text), [
       '5.1 Overview', '5.1.1 First', '5.1.1a Inserted', '5.1.1b Another', '5.1.1b.1 Deep', '5.1.2 Second'
     ])
@@ -560,13 +568,13 @@ describe('letter suffixes (sections inserted after freeze)', () => {
   test('caption placeholder uses suffixed section number', () => {
     const h = new Md2Html({ specRootPath: ROOT })
     const md = '## x.x Overview\n\nTable x.x-1: My table\n\n| A | B |\n|---|---|\n| 1 | 2 |'
-    const html = h.renderBody(md, false, null, 'c:/spec/05_Arch/01a_Overview.md')
+    const html = h.renderBody(md, false, null, ROOT + '/05_Arch/01a_Overview.md')
     assert.strictEqual(captions(html, 'table-caption')[0], 'Table 5.1a-1: My table')
   })
 
   test('auto-generated folder headings carry the suffix', () => {
     const h = new Md2Html({ specRootPath: ROOT })
-    const content = concatenateFiles(['c:/spec/05a_Extra/02b_Sub/01_A.md'], () => '### x.x.x', ROOT)
+    const content = concatenateFiles([ROOT + '/05a_Extra/02b_Sub/01_A.md'], () => '### x.x.x', ROOT)
     const hs = headings(h.renderBody(content, false))
     assert.deepStrictEqual(hs[0], { level: 1, text: '5a Extra' })
     assert.deepStrictEqual(hs[1], { level: 2, text: '5a.2b Sub' })
@@ -575,7 +583,7 @@ describe('letter suffixes (sections inserted after freeze)', () => {
 
   test('00 file inside a suffixed folder provides the folder heading', () => {
     const h = new Md2Html({ specRootPath: ROOT })
-    const files = ['c:/spec/05_Arch/02a_New/00_Heading.md', 'c:/spec/05_Arch/02a_New/01_Child.md']
+    const files = [ROOT + '/05_Arch/02a_New/00_Heading.md', ROOT + '/05_Arch/02a_New/01_Child.md']
     const content = concatenateFiles(files, (f) => f.includes('00_') ? '## x.x New section' : '### x.x.x', ROOT)
     const hs = headings(h.renderBody(content, false))
     assert.deepStrictEqual(hs.map(x => x.text), ['5 Arch', '5.2a New section', '5.2a.1 Child'])

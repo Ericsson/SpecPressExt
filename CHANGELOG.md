@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-17
+
+### Fixed
+
+- **The 0.8.0 VSIX from GitHub/Open VSX could not be installed** — VS Code aborted with *"Extract: ENOENT: no such file or directory, mkdir '…\c:\cached'"*. A library test used the fake specification root `c:/spec`, so on the Linux build runner its rendered mermaid diagrams were cached in a folder literally named `c:/cached` inside the repository, which was packaged into the VSIX. The test now uses a temporary directory, and the release workflow stops if the tests leave any files in the working tree. (Locally built VSIX files were not affected; on Windows the test wrote to `C:\cached` instead.)
+
 ## [0.8.0] - 2026-12-17
 
 ### Added
