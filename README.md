@@ -82,7 +82,7 @@ To try SpecPress with an example specification:
 
 3. **Open the cloned folder in VS Code** (File → Open Folder, or `code ericsson_multifiletypes_onem2m_example`).
 
-4. **Preview a single file**: Open any `.md` file in the editor, right-click and choose `SpecPress: Open Preview`. A live preview appears in a side panel.
+4. **Preview a single file**: Open any `.md` file in the editor, right-click and choose `SpecPress: Open Preview`. A live preview appears in the secondary side bar (right side).
 
 5. **Switch to the multi-page preview**: In the Explorer pane, select the specification root folder, right-click and choose `SpecPress: Preview Selected`. Press Enter to preview the local version.
 
@@ -117,7 +117,11 @@ The following settings can be configured in VS-Code's workspace or user settings
 
 ### 1.5.1 Live preview
 
-After installing and configuring the extension, open a markdown- or ASN.1 file within your `specificationRootPath` in the VSC editor. Right-click into the editor to open the context menu and choose `SpecPress: Open Preview`. The SpecPress extension opens a live preview, updates it as you edit your source file and scrolls accordingly. If you scroll up- or downwards it shows a preview of the adjacent source files, too. Double clicking therein opens the corresponding source file in the editor.
+After installing and configuring the extension, open a markdown- or ASN.1 file within your `specificationRootPath` in the VSC editor. Right-click into the editor to open the context menu and choose `SpecPress: Open Preview`. The preview opens in the **SpecPress Preview** view in the secondary side bar (right side). Alternatively, open that view yourself and click **Enable preview**. The live preview updates as you edit your source file and scrolls accordingly. If you scroll up- or downwards it shows a preview of the adjacent source files, too. Double clicking therein opens the corresponding source file in the editor. Because the preview is not an editor tab, newly opened files always open in the editor area, also while the preview has the focus.
+
+The fixed header at the top of the preview shows the mode (e.g. "Live (changes vs abc1234)") and the current heading, and has buttons for the previous/next tracked change, change tracking on/off, *Multi* (the last multi-page preview, also `Ctrl+Shift+M`; in the multi-page preview, *Live* switches back to the live preview of the file in the editor) and *✕* (closes the preview). The *⋯* button unfolds further options.
+
+While you type or move the cursor, the preview keeps the edited line visible at the same height as in the editor: a cursor near the bottom of the editor puts the corresponding preview content near the bottom of the preview. When you scroll in the preview, the editor follows.
 
 ![Live preview of markdown files](https://raw.githubusercontent.com/Ericsson/SpecPressExt/main/images/01_using_live_preview.png)
 
@@ -125,7 +129,7 @@ Figure 1.5.1-1: Live preview of markdown files
 
 When you switch to another source file the live preview updates, too.
 
-When you close the preview it remains closed until you re-open it via the context menu.
+When you close the preview (*✕* in its header) it remains closed until you re-open it via the context menu or the **Enable preview** button.
 
 ### 1.5.2 Multi-File Preview
 
@@ -139,7 +143,7 @@ SpecPress asks for the version that you would like to preview. Press *ENTER* to 
 
 Figure 1.5.2-1: Context menu multi-file operation
 
-Assume that you scroll in the multi-page preview and would like to edit a specific section. To open the corresponding source file in the editor pane, right click into the respective section of the preview and choose "SpecPress: Edit this section" (or try to double-click into the section). If you later want to switch to the previous multi-page preview, press "Ctrl-Shift-M".
+Assume that you scroll in the multi-page preview and would like to edit a specific section. To open the corresponding source file in the editor pane, double-click into the respective section of the preview. If you later want to switch to the previous multi-page preview, press "Ctrl-Shift-M" or click *Multi* in the header; *Live* switches back to the live preview.
 
 ### 1.5.3 ASN.1 files
 
@@ -228,17 +232,17 @@ Microsoft Word or LibreOffice must be installed for this function to work.
 
 The live preview (single-file or multi-file) can show tracked changes against a baseline commit. This is useful for reviewing what has changed since a previous version without leaving the editor.
 
-To enable change tracking, right-click into the preview and choose '**SpecPress: Enable Change Tracking**'. A commit picker appears — select the baseline commit to compare against. The preview then highlights:
+To enable change tracking, click *Changes* in the preview's header (or run '**SpecPress: Enable Change Tracking**'). A commit picker appears — select the baseline commit to compare against. The preview then highlights:
 
 - **Insertions** — shown in blue with underline
 - **Deletions** — shown in red with strikethrough
 - **Changed images/diagrams** — shown side by side (old and new)
 
-The preview title changes to 'Preview (changes)' while change tracking is active. Edits to the source files are reflected in real time, with the diff updating as you type.
+The preview header shows 'Live (changes vs …)' while change tracking is active. Edits to the source files are reflected in real time, with the diff updating as you type.
 
-To disable change tracking, right-click the preview and choose '**SpecPress: Disable Change Tracking**'. The preview returns to its normal rendering.
+To disable change tracking, click *Changes ✓* in the header (or run '**SpecPress: Disable Change Tracking**'). The preview returns to its normal rendering.
 
-While tracked changes are shown (live preview with change tracking, or a static multi-file preview comparing two versions), the arrow buttons in the preview's title bar jump to the previous/next change (also `Shift+Alt+F5` / `Alt+F5` while the preview has focus, or via the preview's context menu). The change is placed in the upper third of the preview and briefly highlighted; the status bar shows its position (e.g. "tracked change 3 of 12 in the preview"). In the live preview, the search continues beyond the currently rendered files: if there is no further change in the rendered part, the preview loads the following (or preceding) files and searches on until a change is found or the end (start) of the specification is reached.
+While tracked changes are shown (live preview with change tracking, or a static multi-file preview comparing two versions), the arrow buttons in the preview's header jump to the previous/next change (also `Shift+Alt+F5` / `Alt+F5` while the preview has focus). The change is placed in the upper third of the preview and briefly highlighted; the status bar shows its position (e.g. "tracked change 3 of 12 in the preview"). In the live preview, the search continues beyond the currently rendered files: if there is no further change in the rendered part, the preview loads the following (or preceding) files and searches on until a change is found or the end (start) of the specification is reached.
 
 Changes are compared section by section: sections are matched between the two versions by their resolved heading (number and title), and only matched sections are compared word by word. This keeps the tracked changes limited to real edits when files are renamed, added, removed, reordered or split into a folder of files (e.g. one file per subsection), because the headings stay the same. A changed heading number (renumbering before the freeze) is shown as a tracked change of the number only. In the live preview, the baseline is taken from the corresponding range of the baseline version, extended outwards until the first and last headings of the preview window are found, so content shifted by renumbering is still matched; baseline sections that belong outside the window are not shown as deleted.
 

@@ -7,6 +7,7 @@ const { previewMultiple } = require('./multiFilePreviewBuilder')
 const { applyDiff } = require('./diffRenderer')
 const { resolveRepoRootForSpec } = require('./helpers')
 const { getActiveDiff, resolveDiff, findEditorFor, UNKNOWN } = require('./diffEditorFollower')
+const { initialWindow, slideWindow, makeSizeOf } = require('./contextWindow')
 
 /** Load scroll sync script from external file */
 const scrollSyncScriptPath = path.join(__dirname, 'scrollSync.js')
@@ -16,13 +17,9 @@ ${fs.readFileSync(scrollSyncScriptPath, 'utf8')}
 
 // --- Context window tuning ---------------------------------------------------------
 // The single-file live preview renders the current file plus a window of neighbours so
-// the user can scroll into adjacent sections. The window is a bounded sliding window:
-// when the user scrolls to an edge it slides (loading more on that side and trimming the
-// far side) so every reload re-renders a bounded amount of content and stays fast.
-const CONTEXT_RADIUS = 4          // neighbours rendered on each side when a file opens
-const MAX_CONTEXT_WINDOW = 9      // max total files kept rendered (sliding window cap)
-const CONTEXT_SLIDE_STEP = 4      // files added per edge slide (batch, not 1, to avoid
-                                  // immediately re-triggering another slide)
+// the user can scroll into adjacent sections. The window is bounded and sized by content
+// (see contextWindow.js): when the user scrolls to an edge it slides (loading more on that
+// side and trimming the far side) so every reload re-renders a bounded amount of content.
 // Delay after scrolling settles before the preview→editor cross-file switch fires.
 // Opening a document mid-scroll steals the webview's wheel focus, so we debounce it.
 const CROSS_FILE_SWITCH_DEBOUNCE_MS = 500
@@ -35,6 +32,23 @@ const CURSOR_SYNC_DEBOUNCE_MS = 120
 // defers to the cursor-driven positioning instead of re-pinning to the viewport top.
 const CURSOR_SYNC_PRIORITY_MS = 250
 
+/**
+ * Where the cursor line is shown in the preview: at the same relative height as in the
+ * editor (cursor at the bottom of the editor → line near the bottom of the preview), so
+ * the preview of the edited line sits next to it. Kept away from the very edges so the
+ * line stays visible; the webview clamps to the scrollable range.
+ * @param {vscode.TextEditor} editor
+ * @param {number} cursorLine
+ * @returns {number} Fraction of the preview's visible height (0 = top).
+ */
+function cursorViewportFraction(editor, cursorLine) {
+  const vr = editor.visibleRanges[0]
+  if (!vr) return 0.4
+  const span = Math.max(1, vr.end.line - vr.start.line)
+  const f = (cursorLine - vr.start.line) / span
+  return Math.min(0.85, Math.max(0.05, f))
+}
+
 
 /**
  * Manages the webview preview panel, scroll synchronization, and live updates.
@@ -44,11 +58,35 @@ class PreviewManager {
    * @param {import('./stateManager').StateManager} state
    * @param {import('./configLoader').ConfigLoader} config
    * @param {string} extensionDir - Absolute path to the extension root directory.
+   * @param {import('./previewView').PreviewViewProvider} previewView - The side bar view hosting the preview.
    */
-  constructor(state, config, extensionDir) {
+  constructor(state, config, extensionDir, previewView) {
     this.state = state
     this.config = config
     this.extensionDir = extensionDir
+    this.previewView = previewView
+  }
+
+  /**
+   * Makes sure the preview is shown in the side bar view (state.panel is set).
+   * @param {boolean} [reveal=false] - Also open the side bar if it is hidden (explicit commands).
+   * @returns {Promise<boolean>} false if the view could not be opened.
+   */
+  async ensurePanel(reveal = false) {
+    const state = this.state
+    if (reveal || !this.previewView.view) {
+      if (!(await this.previewView.reveal())) {
+        vscode.window.showErrorMessage('SpecPress: the preview view could not be opened.')
+        return false
+      }
+    }
+    if (!state.panel) {
+      state.panel = this.previewView.open()
+      if (!state.panel) return false
+      state.panel.onDidDispose(() => state.onPanelDisposed())
+      state.panel._changeTrackingCommit = undefined // set the resource roots on first use
+    }
+    return true
   }
 
   /**
@@ -140,6 +178,15 @@ class PreviewManager {
           // re-anchor, and lazy-load slide restore.
           const target = state.pendingScrollTarget
           state.pendingScrollTarget = null
+          if (target.cursor) {
+            // Live update while typing: keep the cursor line where the cursor sync had it
+            state.panel.webview.postMessage({
+              type: 'scrollToCursor', sourceLine: target.line, sourceFile: target.file,
+              viewportFraction: target.viewportFraction, settle: true
+            })
+            if (state._changeSeek) state.panel.webview.postMessage({ type: 'gotoChange', direction: state._changeSeek })
+            return
+          }
           // For editor-anchored targets, read the editor's current top visible line NOW:
           // webviewReady fires after setupPreview, by which time the editor view has
           // settled (e.g. when switching to an already-open file scrolled to a later
@@ -174,7 +221,8 @@ class PreviewManager {
         if (state.isMultiFilePreview || !state.currentEditor || state._loadingContext) return
         if (state.contextEndIdx < state.contextFiles.length - 1) {
           state._loadingContext = true
-          state.contextEndIdx = Math.min(state.contextFiles.length - 1, state.contextEndIdx + 2)
+          const moved = slideWindow(state.contextFiles, state.contextStartIdx, state.contextEndIdx, 'down', makeSizeOf())
+          if (moved) state.contextEndIdx = moved.end // extend only (no trim at the top)
           const vr = state.currentEditor.visibleRanges[0]
           const topLine = vr ? vr.start.line : state.currentEditor.selection.active.line
           state.pendingScrollTarget = { file: state.currentEditor.document.uri.fsPath, line: topLine, useEditorViewport: true }
@@ -353,24 +401,12 @@ class PreviewManager {
     // Serialize context reloads (one at a time) — cleared on webviewReady.
     if (state._loadingContext) return
 
-    if (direction === 'up') {
-      if (state.contextStartIdx <= 0) return
-      state._loadingContext = true
-      state.contextStartIdx = Math.max(0, state.contextStartIdx - CONTEXT_SLIDE_STEP)
-      // Trim the far (bottom) end so the rendered document stays bounded (fast reloads).
-      if (state.contextEndIdx - state.contextStartIdx + 1 > MAX_CONTEXT_WINDOW) {
-        state.contextEndIdx = state.contextStartIdx + MAX_CONTEXT_WINDOW - 1
-      }
-    } else {
-      const last = state.contextFiles.length - 1
-      if (state.contextEndIdx >= last) return
-      state._loadingContext = true
-      state.contextEndIdx = Math.min(last, state.contextEndIdx + CONTEXT_SLIDE_STEP)
-      // Trim the far (top) end.
-      if (state.contextEndIdx - state.contextStartIdx + 1 > MAX_CONTEXT_WINDOW) {
-        state.contextStartIdx = state.contextEndIdx - MAX_CONTEXT_WINDOW + 1
-      }
-    }
+    const sizeOf = makeSizeOf()
+    const moved = slideWindow(state.contextFiles, state.contextStartIdx, state.contextEndIdx, direction, sizeOf)
+    if (!moved) return
+    state._loadingContext = true
+    state.contextStartIdx = moved.start
+    state.contextEndIdx = moved.end
 
     // Anchor-based restore: reposition to the same top-of-viewport source line after the
     // reload. Works even though the far end was trimmed (unlike pixel-based restore).
@@ -469,7 +505,7 @@ class PreviewManager {
     state._diffFollowKey = diff.key
     if (resolved.mode === 'static') {
       state._diffStatic = true
-      Promise.resolve(this.previewMultiple([vscode.Uri.file(diff.filePath)], resolved.base, resolved.compare, { reusePanel: true }))
+      Promise.resolve(this.previewMultiple([vscode.Uri.file(diff.filePath)], resolved.base, resolved.compare))
         .then(() => this.syncStaticDiffScroll(diff))
       return { handled: true }
     }
@@ -572,8 +608,12 @@ class PreviewManager {
     state.currentFileIndex = currentIndex
 
     // Reset or initialize the bounded context window around the current file.
-    state.contextStartIdx = Math.max(0, currentIndex - CONTEXT_RADIUS)
-    state.contextEndIdx = Math.min(files.length - 1, currentIndex + CONTEXT_RADIUS)
+    // Initialize the bounded context window around the current file (sized by content).
+    {
+      const w = initialWindow(files, currentIndex, makeSizeOf())
+      state.contextStartIdx = w.start
+      state.contextEndIdx = w.end
+    }
 
     state.disposeListeners()
     state.currentEditor = editor
@@ -585,80 +625,33 @@ class PreviewManager {
     vscode.commands.executeCommand('setContext', 'specpress.isMultiFilePreview', false)
     vscode.commands.executeCommand('setContext', 'specpress.isDiffPreview', false)
 
-    // Create the panel only if there is none or it is not a live preview panel (static
-    // comparison, CR cover page). A change of the change tracking baseline only updates the
-    // webview's resource roots: recreating the panel moved the preview to a new editor group
-    // (ViewColumn.Beside is relative to the active editor) and re-opened the source editor.
-    const needNewPanel = !state.panel || !state.panel._isLivePreview
-    if (needNewPanel) {
-      // Replace a static/CR panel in its own column, not beside the active editor
-      const column = (state.panel && state.panel.viewColumn) || vscode.ViewColumn.Beside
-      if (state.panel) {
-        state._replacingPanel = true
-        state.panel.dispose()
-        state._replacingPanel = false
-        state.panel = null
+    // The preview lives in the side bar view. If it is not shown yet, open it and set up
+    // the preview once its webview exists.
+    if (!state.panel) {
+      if (!this.previewView.view) {
+        this.ensurePanel().then(ok => { if (ok) this.setupPreview(editor) })
+        return
       }
-
-      // Create a local resolver so all file access goes through FileResolver uniformly.
-      // resolveRepoRootForSpec ensures the "cached/" diagram sibling directory stays
-      // covered by the resolver's rootDir (and the webview's localResourceRoots) even
-      // when the folder isn't a git repository — see its doc comment in helpers.js.
-      const specRoot = this.config.findSpecRootFor(filePath) || this.config.wsRoot || path.dirname(filePath)
-      const repoRoot = resolveRepoRootForSpec(specRoot)
-      state.currentResolver = createLocalResolver(repoRoot, specRoot)
-
-      state.panel = vscode.window.createWebviewPanel('specpressPreview', 'Preview',
-        column, {
-          enableScripts: true,
-          retainContextWhenHidden: true,
-          localResourceRoots: this.buildResourceRoots()
-        })
-      state.panel._isLivePreview = true
-      state.panel._changeTrackingCommit = state.changeTrackingCommit || null
-      // Remember the panel's column while it is visible (it becomes undefined once the
-      // panel is hidden), so we can detect editors that later cover it.
-      if (state.panel.viewColumn) state.previewViewColumn = state.panel.viewColumn
-      state.panel.onDidChangeViewState(() => {
-        const panel = state.panel
-        if (!panel) return
-        if (panel.viewColumn) state.previewViewColumn = panel.viewColumn
-        // The active-editor event does NOT fire when a file opens over a focused webview,
-        // but this view-state event does. If the preview became hidden and a source
-        // editor now occupies its column, that editor is covering it — relocate it to the
-        // other column (and update the preview to the newly opened file, since the
-        // active-editor event won't).
-        if (!panel.visible) {
-          this.relocateActiveEditorOffPreviewColumn({ reSetupPreview: true })
-        }
-      })
+      state.panel = this.previewView.open()
       state.panel.onDidDispose(() => state.onPanelDisposed())
+      state.panel._changeTrackingCommit = undefined
       this.registerMessageHandler()
-
-      // Set resolveImageUri on changeTrackingResolver now that the panel exists
-      if (state.changeTrackingResolver) {
-        const ctResolver = state.changeTrackingResolver
-        ctResolver.resolveImageUri = (absPath) =>
-          state.panel.webview.asWebviewUri(vscode.Uri.file(ctResolver.getAbsPath(absPath))).toString()
-      }
-
-      // Reinitialize handler so resolveImageUri closure captures the new panel and resolver
-      state.handler = null
-      this.ensureHandler(this.config.getSpecRootForFile(filePath))
-
-      // Refocus editor after panel creation. Not for a diff editor: showTextDocument would
-      // open its side as a separate, normal editor.
-      if (!state._diffFollowKey) {
-        setTimeout(() => {
-          vscode.window.showTextDocument(editor.document, editor.viewColumn, false)
-        }, 100)
-      }
     } else {
+      // (Re-)register: the multi-file preview may have installed its handler in between
+      this.registerMessageHandler()
+    }
+
+    // Create a local resolver so all file access goes through FileResolver uniformly.
+    // resolveRepoRootForSpec ensures the "cached/" diagram sibling directory stays
+    // covered by the resolver's rootDir (and the webview's localResourceRoots) even
+    // when the folder isn't a git repository — see its doc comment in helpers.js.
+    {
       const specRoot = this.config.findSpecRootFor(filePath) || this.config.wsRoot || path.dirname(filePath)
       const repoRoot = resolveRepoRootForSpec(specRoot)
       state.currentResolver = createLocalResolver(repoRoot, specRoot)
-      // Change tracking switched on/off or to another baseline: let the webview load the
-      // baseline commit's files (images) and rebuild the handler for the new resolvers.
+      // First use, change tracking switched on/off or to another baseline, or coming from
+      // the static/CR preview: let the webview load the right files (current and baseline
+      // images) and rebuild the handler for the new resolvers.
       if (state.panel._changeTrackingCommit !== (state.changeTrackingCommit || null)) {
         state.panel.webview.options = Object.assign({}, state.panel.webview.options, {
           localResourceRoots: this.buildResourceRoots()
@@ -703,14 +696,15 @@ class PreviewManager {
         updateTimeout = setTimeout(() => {
           if (!state.panel || !state.currentEditor) return
           // Reassigning webview.html reloads the webview and resets its scroll to the
-          // top (a preceding context file). Re-anchor the preview to the editor's
-          // current top-of-viewport line so it stays where the user is editing.
-          const vr = state.currentEditor.visibleRanges[0]
-          const topLine = vr ? vr.start.line : state.currentEditor.selection.active.line
+          // top (a preceding context file). Re-anchor the preview where the cursor sync
+          // keeps it while typing (cursor line at its relative height in the editor), not at
+          // the editor's top line: that made the preview jump after every pause in typing.
+          const cursorLine = state.currentEditor.selection.active.line
           state.pendingScrollTarget = {
             file: state.currentEditor.document.uri.fsPath,
-            line: topLine,
-            useEditorViewport: true
+            line: cursorLine,
+            cursor: true,
+            viewportFraction: cursorViewportFraction(state.currentEditor, cursorLine)
           }
           const html = buildContextPreview(state, this.config, () => this.ensureHandler(this.config.getSpecRootForFile(state.currentEditor.document.uri.fsPath)))
           state.panel.webview.html = html
@@ -739,9 +733,11 @@ class PreviewManager {
     state.scrollSync = vscode.window.onDidChangeTextEditorVisibleRanges(e => {
       if (state.panel && !state.isMultiFilePreview && !state.previewScrollingCount
         && state.currentEditor && e.textEditor.document === state.currentEditor.document) {
-        // A genuine editor scroll (not driven by the preview) implies the editor is the
-        // focused pane — keep preview→editor sync OFF until the user clicks the preview.
-        state.lastFocusedIsEditor = true
+        // While the user drives the preview, editor scrolling does not take over: the
+        // editor's own scroll events (e.g. a file opened by the preview restoring its last
+        // position) would otherwise make the preview jump. The editor regains control by a
+        // click, cursor keys or typing in it (see selectionSync and updatePreview).
+        if (!state.lastFocusedIsEditor) return
         if (state._cursorSyncActiveUntil && Date.now() < state._cursorSyncActiveUntil) return
         state.editorScrollingCount = (state.editorScrollingCount || 0) + 1
 
@@ -779,9 +775,16 @@ class PreviewManager {
     // scrolling (no selection change) is unaffected and keeps the top-pinned behaviour
     // above.
     let cursorSyncTimeout = null
+    let lastCursorLine = null
     state.selectionSync = vscode.window.onDidChangeTextEditorSelection(e => {
       if (state.panel && !state.isMultiFilePreview && !state.previewScrollingCount
         && state.currentEditor && e.textEditor.document === state.currentEditor.document) {
+        // While the preview drives, only a selection change by the user (mouse click,
+        // cursor keys) hands control back to the editor, not one restored by VS Code when
+        // the preview opens the next file.
+        const kinds = vscode.TextEditorSelectionChangeKind || {}
+        const byUser = e.kind === kinds.Mouse || e.kind === kinds.Keyboard
+        if (!state.lastFocusedIsEditor && (!byUser || state._suppressPreviewRebuild)) return
         state.lastFocusedIsEditor = true
         state._cursorSyncActiveUntil = Date.now() + CURSOR_SYNC_PRIORITY_MS
 
@@ -790,14 +793,18 @@ class PreviewManager {
         const currentFile = state.currentEditor.document.uri.fsPath
 
         if (cursorSyncTimeout) clearTimeout(cursorSyncTimeout)
+        const sameLine = cursorLine === lastCursorLine
+        lastCursorLine = cursorLine
         cursorSyncTimeout = setTimeout(() => {
           cursorSyncTimeout = null
           if (!state.panel || !state.currentEditor) return
           state.editorScrollingCount = (state.editorScrollingCount || 0) + 1
           state.panel.webview.postMessage({
             type: 'scrollToCursor',
+            sameLine,
             sourceLine: cursorLine,
-            sourceFile: currentFile
+            sourceFile: currentFile,
+            viewportFraction: cursorViewportFraction(state.currentEditor, cursorLine)
           })
           setTimeout(() => state.editorScrollingCount = Math.max(0, (state.editorScrollingCount || 1) - 1), 100)
         }, CURSOR_SYNC_DEBOUNCE_MS)
@@ -810,15 +817,6 @@ class PreviewManager {
     // on file switches don't accumulate duplicate listeners.
     state.editorFocusListener = vscode.window.onDidChangeActiveTextEditor(ed => {
       if (!ed) return
-
-      // Keep the preview's column up to date whenever it is currently visible.
-      if (state.panel && state.panel.viewColumn) state.previewViewColumn = state.panel.viewColumn
-
-      // If a source editor became active in the preview's column, it is covering the
-      // preview — relocate it (fallback for cases where this event does fire; the primary
-      // path is the panel's onDidChangeViewState). If we relocated, the move re-fires this
-      // event with the editor in its new column, which then runs the setup below.
-      if (this.relocateActiveEditorOffPreviewColumn({ reSetupPreview: false, editor: ed })) return
 
       // Entering, leaving or switching a followed git diff editor (same document possible)
       if (state.panel && !state.isMultiFilePreview && this.config.followDiffEditor) {
@@ -834,7 +832,9 @@ class PreviewManager {
 
       if (state.currentEditor && ed.document === state.currentEditor.document) {
         state.currentEditor = ed
-        state.lastFocusedIsEditor = true
+        // Not for the preview's own switch to the next file (see applyCrossFileSwitch):
+        // the preview keeps control until the user acts in the editor.
+        if (!state._suppressPreviewRebuild) state.lastFocusedIsEditor = true
       } else if (state.panel && !state.isMultiFilePreview && !state._suppressPreviewRebuild) {
         const newPath = ed.document.uri.fsPath
         if (this.isCRJsonFile(newPath)) {
@@ -846,55 +846,6 @@ class PreviewManager {
         }
       }
     })
-
-    state.panel.onDidDispose(() => {
-      state.onPanelDisposed()
-    })
-  }
-
-  /**
-   * If a source editor is currently active in the preview panel's column, it is covering
-   * the preview; move it to the other column so the preview stays visible.
-   *
-   * VS Code doesn't let us intercept the Explorer open beforehand, so we react afterwards.
-   * We compare against the TRACKED preview column because the panel's own viewColumn is
-   * undefined while it is hidden behind the editor.
-   *
-   * @param {{reSetupPreview: boolean, editor?: import('vscode').TextEditor}} opts
-   *   reSetupPreview - after moving, refresh the preview to the newly opened file (needed
-   *     when driven by onDidChangeViewState, since the active-editor event won't fire).
-   *   editor - the editor to consider (defaults to the active text editor).
-   * @returns {boolean} true if a relocation was initiated.
-   */
-  relocateActiveEditorOffPreviewColumn({ reSetupPreview, editor } = {}) {
-    const state = this.state
-    const ed = editor || vscode.window.activeTextEditor
-    // Static comparison of a followed diff: keep moving the diff editor out of the preview's column
-    if (!state.panel || (state.isMultiFilePreview && !state._diffStatic) || state._relocatingEditor) return false
-    if (!ed || !ed.viewColumn || !state.previewViewColumn || ed.viewColumn !== state.previewViewColumn) return false
-    if (!this.isPreviewSource(ed.document)) return false
-
-    state._relocatingEditor = true
-    const moveCmd = state.previewViewColumn === vscode.ViewColumn.One
-      ? 'workbench.action.moveEditorToRightGroup'
-      : 'workbench.action.moveEditorToLeftGroup'
-    Promise.resolve(vscode.commands.executeCommand(moveCmd)).then(() => {
-      if (reSetupPreview) {
-        const ae = vscode.window.activeTextEditor
-        if (ae && (!state.currentEditor || ae.document !== state.currentEditor.document)) {
-          const np = ae.document.uri.fsPath
-          if (this.isCRJsonFile(np)) {
-            this.setupCRPreview(ae)
-          } else if (this.isPreviewSource(ae.document) && this.config.isInsideSpecRoot(np)) {
-            state.contextStartIdx = -1
-            state.contextEndIdx = -1
-            this.setupPreview(ae)
-          }
-        }
-      }
-      setTimeout(() => { state._relocatingEditor = false }, 300)
-    }, () => { state._relocatingEditor = false })
-    return true
   }
 
   /**
@@ -905,23 +856,26 @@ class PreviewManager {
     const state = this.state
     const filePath = editor.document.uri.fsPath
 
+    if (!state.panel && !this.previewView.view) {
+      this.ensurePanel().then(ok => { if (ok) this.setupCRPreview(editor) })
+      return
+    }
+
     state.disposeListeners()
     state.currentEditor = editor
     state.isMultiFilePreview = false
     vscode.commands.executeCommand('setContext', 'specpress.isMultiFilePreview', false)
 
     if (!state.panel) {
-      const resourceRoot = path.dirname(filePath)
-      state.panel = vscode.window.createWebviewPanel('specpressPreview', 'Preview: CR Cover Page',
-        vscode.ViewColumn.Beside, {
-          enableScripts: true,
-          retainContextWhenHidden: true,
-          localResourceRoots: [vscode.Uri.file(resourceRoot)]
-        })
+      state.panel = this.previewView.open()
       state.panel.onDidDispose(() => state.onPanelDisposed())
-    } else {
-      state.panel.title = 'Preview: CR Cover Page'
     }
+    state.panel.webview.options = Object.assign({}, state.panel.webview.options, {
+      localResourceRoots: [vscode.Uri.file(path.dirname(filePath))]
+    })
+    // Makes setupPreview() set its resource roots again afterwards
+    state.panel._changeTrackingCommit = '(CR cover page)'
+    state.panel.title = 'CR Cover Page'
 
     state.panel.webview.html = this.buildCRPreviewHtml(filePath, editor.document.getText())
 
@@ -952,23 +906,22 @@ class PreviewManager {
         }
       }
     })
-
-    state.panel.onDidDispose(() => {
-      state.onPanelDisposed()
-    })
   }
 
   /**
-   * Builds and displays a multi-file preview.
+   * Builds and displays a multi-file preview (also the static comparison of a followed
+   * commit-vs-commit diff) in the side bar view.
    * Delegates to multiFilePreviewBuilder.
+   * @param {boolean} [reveal=false] - Open the side bar if it is hidden (explicit commands).
    */
-  async previewMultiple(uris, commitRef, baselineRef, options = {}) {
+  async previewMultiple(uris, commitRef, baselineRef, reveal = false) {
+    if (!(await this.ensurePanel(reveal))) return
     await previewMultiple(
       this.state, this.config,
       (specRoot) => this.ensureHandler(specRoot),
       () => this.registerMessageHandler(),
       () => this.buildResourceRoots(),
-      uris, commitRef, baselineRef, options
+      uris, commitRef, baselineRef
     )
   }
 }

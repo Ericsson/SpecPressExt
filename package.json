@@ -5,7 +5,7 @@
   "publisher": "Ericsson",
   "icon": "images/logo.png",
   "engines": {
-    "vscode": "^1.80.0"
+    "vscode": "^1.130.0"
   },
   "categories": [
     "Other"
@@ -45,9 +45,23 @@
           "title": "Band Combinations",
           "icon": "$(list-tree)"
         }
+      ],
+      "secondarySidebar": [
+        {
+          "id": "specpress-preview",
+          "title": "SpecPress Preview",
+          "icon": "$(open-preview)"
+        }
       ]
     },
     "views": {
+      "specpress-preview": [
+        {
+          "id": "specpressPreview",
+          "name": "Preview",
+          "type": "webview"
+        }
+      ],
       "specpress-comments": [
         {
           "id": "specpressCommentFilter",
@@ -241,18 +255,6 @@
       }
     ],
     "menus": {
-      "editor/title": [
-        {
-          "command": "specpress.previousChange",
-          "when": "activeWebviewPanelId == 'specpressPreview' && specpress.changeTrackingActive && !specpress.isMultiFilePreview || activeWebviewPanelId == 'specpressPreview' && specpress.isDiffPreview",
-          "group": "navigation@1"
-        },
-        {
-          "command": "specpress.nextChange",
-          "when": "activeWebviewPanelId == 'specpressPreview' && specpress.changeTrackingActive && !specpress.isMultiFilePreview || activeWebviewPanelId == 'specpressPreview' && specpress.isDiffPreview",
-          "group": "navigation@2"
-        }
-      ],
       "commandPalette": [
         {
           "command": "specpress.previousChange",
@@ -365,38 +367,6 @@
           "command": "specpress.bcNormalize",
           "when": "resourceExtname == '.json' && resourceFilename =~ /^(CA_|DC_).*\\.json$/",
           "group": "specpress@7"
-        }
-      ],
-      "webview/context": [
-        {
-          "command": "specpress.toggleChangeTracking",
-          "when": "webviewId == 'specpressPreview' && !specpress.changeTrackingActive",
-          "group": "specpress@0"
-        },
-        {
-          "command": "specpress.disableChangeTracking",
-          "when": "webviewId == 'specpressPreview' && specpress.changeTrackingActive",
-          "group": "specpress@0"
-        },
-        {
-          "command": "specpress.previousChange",
-          "when": "webviewId == 'specpressPreview' && specpress.changeTrackingActive && !specpress.isMultiFilePreview || webviewId == 'specpressPreview' && specpress.isDiffPreview",
-          "group": "specpress@0"
-        },
-        {
-          "command": "specpress.nextChange",
-          "when": "webviewId == 'specpressPreview' && specpress.changeTrackingActive && !specpress.isMultiFilePreview || webviewId == 'specpressPreview' && specpress.isDiffPreview",
-          "group": "specpress@0"
-        },
-        {
-          "command": "specpress.editSection",
-          "when": "webviewId == 'specpressPreview' && specpress.isMultiFilePreview",
-          "group": "specpress@1"
-        },
-        {
-          "command": "specpress.restoreMultiPreview",
-          "when": "webviewId == 'specpressPreview' && !specpress.isMultiFilePreview",
-          "group": "specpress@2"
         }
       ],
       "editor/context": [
@@ -548,12 +518,12 @@
       {
         "command": "specpress.nextChange",
         "key": "alt+f5",
-        "when": "activeWebviewPanelId == 'specpressPreview' && specpress.changeTrackingActive && !specpress.isMultiFilePreview || activeWebviewPanelId == 'specpressPreview' && specpress.isDiffPreview"
+        "when": "focusedView == 'specpressPreview' && specpress.changeTrackingActive && !specpress.isMultiFilePreview || focusedView == 'specpressPreview' && specpress.isDiffPreview"
       },
       {
         "command": "specpress.previousChange",
         "key": "shift+alt+f5",
-        "when": "activeWebviewPanelId == 'specpressPreview' && specpress.changeTrackingActive && !specpress.isMultiFilePreview || activeWebviewPanelId == 'specpressPreview' && specpress.isDiffPreview"
+        "when": "focusedView == 'specpressPreview' && specpress.changeTrackingActive && !specpress.isMultiFilePreview || focusedView == 'specpressPreview' && specpress.isDiffPreview"
       }
     ]
   },

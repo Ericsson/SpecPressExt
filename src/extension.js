@@ -5,6 +5,7 @@ const { execSync } = require('child_process')
 const { ConfigLoader } = require('./vscode/configLoader')
 const { StateManager } = require('./vscode/stateManager')
 const { PreviewManager } = require('./vscode/previewManager')
+const { PreviewViewProvider, VIEW_ID: PREVIEW_VIEW_ID } = require('./vscode/previewView')
 const { exportHtml } = require('./vscode/exportHtml')
 const { exportDocx } = require('./vscode/exportDocx')
 const { NOT_CONFIGURED_MSG, pickCommit, pickVersions } = require('./vscode/helpers')
@@ -63,7 +64,49 @@ let commentFilterViewProvider = null
  */
 function activate(context) {
   const extensionDir = path.join(__dirname, '..')
-  previewMgr = new PreviewManager(state, config, extensionDir)
+
+  // The preview lives in a webview view in the secondary side bar (see previewView.js)
+  const isSpecEditor = (ed) => ed && (ed.document.languageId === 'markdown' || ed.document.fileName.endsWith('.asn'))
+    && config.isInsideSpecRoot(ed.document.uri.fsPath)
+  const previewView = new PreviewViewProvider({
+    isConfigured: () => config.resolveSpecRoots().length > 0,
+    onEnable: () => {
+      state.autoPreviewActive = true
+      const editor = isSpecEditor(vscode.window.activeTextEditor)
+        ? vscode.window.activeTextEditor
+        : vscode.window.visibleTextEditors.find(isSpecEditor)
+      if (editor) previewMgr.setupPreview(editor)
+      else previewView.showStartPage('Open a specification file (markdown or ASN.1) in the editor; the preview follows it.')
+    },
+    // "Live" in the multi-page preview: live preview of a spec file open in the editor
+    onLive: () => {
+      const isLocal = (ed) => isSpecEditor(ed) && ed.document.uri.scheme === 'file'
+      const editor = [vscode.window.activeTextEditor, ...vscode.window.visibleTextEditors].find(isLocal)
+      if (!editor) {
+        vscode.window.showInformationMessage('SpecPress: open a specification file in the editor to see its live preview.')
+        return
+      }
+      if (state._diffFollowKey) previewMgr.leaveDiffEditor()
+      state.isMultiFilePreview = false
+      state.autoPreviewActive = true
+      state.contextStartIdx = -1
+      state.contextEndIdx = -1
+      previewMgr.setupPreview(editor)
+    },
+    getHeaderState: () => {
+      const tracking = !!state.changeTrackingCommit && !state.isMultiFilePreview
+      return {
+        tracking,
+        canNavigate: tracking || (state.isMultiFilePreview && !!state.lastMultiFileBaselineRef),
+        isMulti: state.isMultiFilePreview,
+        followDiff: config.followDiffEditor,
+      }
+    },
+  })
+  context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider(PREVIEW_VIEW_ID, previewView, { webviewOptions: { retainContextWhenHidden: true } })
+  )
+  previewMgr = new PreviewManager(state, config, extensionDir, previewView)
 
   // Initialize logger based on configuration or environment variable
   const enableLogging = process.env.VSCODE_SPECPRESS_DEBUG === 'true' || config.raw.get('enableDebugLogging', false)
@@ -301,7 +344,8 @@ function activate(context) {
         return
       }
       state.autoPreviewActive = true
-      previewMgr.setupPreview(editor)
+      // Open the side bar view, then show the preview of this file in it
+      previewMgr.ensurePanel(true).then(ok => { if (ok) previewMgr.setupPreview(editor) })
     }),
 
     vscode.commands.registerCommand('specpress.previewMultiple', async (uri, allUris, options) => {
@@ -355,7 +399,7 @@ function activate(context) {
         commitRef = options.restoreCommitRef || null
       }
 
-      await previewMgr.previewMultiple(uris, commitRef, baselineRef)
+      await previewMgr.previewMultiple(uris, commitRef, baselineRef, true)
       state.autoPreviewActive = true
     }),
 
@@ -808,6 +852,9 @@ function activate(context) {
   context.subscriptions.push(
     vscode.window.onDidChangeActiveTextEditor(editor => {
       if (!editor) return
+      // The preview opened this file itself while the user scrolls in it (applyCrossFileSwitch):
+      // do not rebuild the preview around the editor's position.
+      if (state._suppressPreviewRebuild) return
       // never interrupt an active multi-file preview (but leave the static view of a followed diff)
       if (state.isMultiFilePreview && !state._diffStatic) return
       if (state.autoPreviewActive) {
@@ -820,13 +867,13 @@ function activate(context) {
         if (isSpec) {
           hintShown = true
           vscode.window.showInformationMessage(
-            'SpecPress: Right-click the file in the explorer and choose "SpecPress: Open Preview" to activate the live preview.',
+            'SpecPress: Show the live preview of this file in the side bar?',
             'Open Preview'
           ).then(choice => {
             if (choice === 'Open Preview') {
               state.autoPreviewActive = true
               const ed = vscode.window.activeTextEditor
-              if (ed) previewMgr.setupPreview(ed)
+              if (ed) previewMgr.ensurePanel(true).then(ok => { if (ok) previewMgr.setupPreview(ed) })
             }
           })
         }

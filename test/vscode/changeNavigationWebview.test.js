@@ -83,10 +83,15 @@ const doc = {
   images: [],
 }
 
+let webviewState = null
 const sandbox = {
   window: win, document: doc, console, setTimeout, clearTimeout,
   requestAnimationFrame: (fn) => fn(),
-  acquireVsCodeApi: () => ({ postMessage: (m) => posted.push(JSON.parse(JSON.stringify(m))) }),
+  acquireVsCodeApi: () => ({
+    postMessage: (m) => posted.push(JSON.parse(JSON.stringify(m))),
+    getState: () => webviewState,
+    setState: (s) => { webviewState = JSON.parse(JSON.stringify(s)) },
+  }),
 }
 const script = fs.readFileSync(path.join(__dirname, '../../src/vscode/scrollSync.js'), 'utf8')
 
@@ -165,6 +170,81 @@ test('the target change is briefly highlighted', () => {
   send({ type: 'gotoChange', direction: 1 })
   const ins = elements.find(e => e.tag === 'ins')
   assert.ok(ins.classes.has('sp-change-flash'))
+})
+
+test('scrolling the preview with the mouse wheel tells the extension that the preview is driven (editor follows)', () => {
+  page([])
+  listeners.wheel({})
+  assert.deepStrictEqual(lastPost(), { type: 'focus' })
+})
+
+test('a fixed header shifts the change anchor below it', () => {
+  page([{ tag: 'ins', top: 2000 }])
+  win.__spHeaderHeight = () => 40
+  try {
+    send({ type: 'gotoChange', direction: 1 })
+    // 2000 - 40 - (1000 - 40) * 0.3 = 1672
+    assert.strictEqual(win.scrollY, 1672)
+  } finally {
+    delete win.__spHeaderHeight
+  }
+})
+
+test('a live update while typing returns to the stored position instead of jumping', () => {
+  page([])
+  send({ type: 'scrollTo', sourceLine: 0, sourceFile: '/spec/a.md' }) // positioned
+  win.scrollTo(0, 1230)
+  listeners.scroll({})
+  page([]) // reload (webview.html reassigned): the page starts at the top again
+  // Edited line 130 (y = 1300) is visible at the stored position (1230..2230)
+  send({ type: 'scrollToCursor', sourceLine: 130, sourceFile: '/spec/a.md', viewportFraction: 0.8, settle: true })
+  assert.strictEqual(win.scrollY, 1230)
+})
+
+test('typing in the same line does not scroll while the line is visible', () => {
+  page([])
+  win.scrollTo(0, 1000)
+  send({ type: 'scrollToCursor', sourceLine: 150, sourceFile: '/spec/a.md', viewportFraction: 0.1, sameLine: true })
+  assert.strictEqual(win.scrollY, 1000)
+  send({ type: 'scrollToCursor', sourceLine: 150, sourceFile: '/spec/a.md', viewportFraction: 0.1 })
+  assert.strictEqual(win.scrollY, 1400, 'a new line is placed at its relative height')
+})
+
+test('cursor moves within the tolerance do not scroll (no up and down through short/long paragraphs)', () => {
+  page([])
+  win.scrollTo(0, 1000)
+  // Line 160 (y = 1600) is 600 px below the top; target at 0.5 = 500 px: 100 px off, within 20 % of 1000 px
+  send({ type: 'scrollToCursor', sourceLine: 160, sourceFile: '/spec/a.md', viewportFraction: 0.5 })
+  assert.strictEqual(win.scrollY, 1000)
+  // Line 180 (y = 1800) is 800 px below the top: 300 px off the target, so the preview scrolls
+  send({ type: 'scrollToCursor', sourceLine: 180, sourceFile: '/spec/a.md', viewportFraction: 0.5 })
+  assert.strictEqual(win.scrollY, 1300)
+})
+
+test('the preview element of the cursor line is highlighted while the editor drives, cleared when the preview is used', () => {
+  // Minimal DOM for the highlight bar
+  const byId = {}
+  doc.getElementById = (id) => byId[id] || null
+  doc.createElement = () => ({ style: {} })
+  doc.body = { appendChild: (el) => { byId[el.id] = el } }
+  try {
+    page([])
+    send({ type: 'scrollToCursor', sourceLine: 123, sourceFile: '/spec/a.md', viewportFraction: 0.5 })
+    const hl = () => elements.filter(e => e.classes.has('sp-cursor-line'))
+    assert.deepStrictEqual(hl().map(e => e.attrs['data-source-line']), [120], 'the element starting at or before the line')
+    const bar = byId['sp-cursor-hl']
+    assert.ok(bar && bar.style.display === 'block', 'bar shown')
+    assert.strictEqual(bar.style.top, (1200 - 2) + 'px', 'bar over the element (document coordinates)')
+    assert.strictEqual(bar.style.height, (20 + 4) + 'px')
+    send({ type: 'scrollToCursor', sourceLine: 140, sourceFile: '/spec/a.md', viewportFraction: 0.5 })
+    assert.deepStrictEqual(hl().map(e => e.attrs['data-source-line']), [140], 'moves with the cursor')
+    assert.strictEqual(bar.style.top, (1400 - 2) + 'px')
+    listeners.wheel({})
+    assert.strictEqual(hl().length, 0)
+    assert.strictEqual(bar.style.display, 'none', 'bar hidden when the preview is used')
+  } finally {
+    delete doc.getElementById; delete doc.createElement; delete doc.body
+  }
 })
 
 console.log(`\n${passed} passed, ${failed} failed`)

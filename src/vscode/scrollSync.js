@@ -1,4 +1,7 @@
-const vscode = acquireVsCodeApi();
+// acquireVsCodeApi() may only be called once per page; the preview header (previewView.js) shares it.
+const vscode = window.__spVscode || (window.__spVscode = acquireVsCodeApi());
+// Height of the fixed preview header (previewView.js) that covers the top of the viewport.
+const headerH = () => (typeof window.__spHeaderHeight === 'function' ? window.__spHeaderHeight() : 0);
 let scrollingCount = 0;  // counter instead of boolean to avoid stuck-scroll from re-entrant events
 let scrollRafPending = false;
 let lastScrollTop = 0;
@@ -48,12 +51,12 @@ function lineToScrollY(fractionalLine, sourceFile) {
   return beforeY + fraction * (afterY - beforeY);
 }
 
-/** Scrolls the webview so that fractionalLine is at the top of the viewport. */
+/** Scrolls the webview so that fractionalLine is at the top of the viewport (below the header). */
 function scrollToLine(fractionalLine, sourceFile) {
   const y = lineToScrollY(fractionalLine, sourceFile);
   if (y !== null) {
-    window.scrollTo(0, y);
-    if (isClampedBelow(y)) requestFillBelow();
+    window.scrollTo(0, y - headerH());
+    if (isClampedBelow(y - headerH())) requestFillBelow();
   }
 }
 
@@ -68,9 +71,114 @@ function scrollToLine(fractionalLine, sourceFile) {
 function scrollToLineAt(fractionalLine, sourceFile, viewportFraction) {
   const y = lineToScrollY(fractionalLine, sourceFile);
   if (y === null) return;
-  const target = y - window.innerHeight * viewportFraction;
+  const h = headerH();
+  const target = y - h - (window.innerHeight - h) * viewportFraction;
   const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
   window.scrollTo(0, Math.min(maxScroll, Math.max(0, target)));
+}
+
+/** Re-applies a positioning function while the page's images load; stops when the user scrolls. */
+function keepApplying(position) {
+  let lastSet = -1;
+  let cancelled = false;
+  const apply = () => {
+    if (cancelled) return;
+    const cur = window.pageYOffset || document.documentElement.scrollTop;
+    if (lastSet >= 0 && Math.abs(cur - lastSet) > 4) { cancelled = true; return; }
+    scrollingCount++;
+    position();
+    positionCursorBar();
+    lastSet = window.pageYOffset || document.documentElement.scrollTop;
+    setTimeout(() => scrollingCount = Math.max(0, scrollingCount - 1), 30);
+  };
+  apply();
+  Array.from(document.images || []).forEach(img => {
+    if (!img.complete) {
+      img.addEventListener('load', apply, { once: true });
+      img.addEventListener('error', apply, { once: true });
+    }
+  });
+  setTimeout(apply, 150);
+  setTimeout(apply, 400);
+}
+
+/**
+ * True if the preview of the source line is already roughly where the cursor sync wants
+ * it: inside the visible area and within CURSOR_TOLERANCE of the target height. Moving the
+ * cursor through short and long paragraphs (e.g. a bullet list) then does not shift the
+ * preview a little up and down on every step; it only scrolls when the line drifts away.
+ */
+const CURSOR_TOLERANCE = 0.2;
+function isNearCursorTarget(fractionalLine, sourceFile, viewportFraction) {
+  const y = lineToScrollY(fractionalLine, sourceFile);
+  if (y === null || !isLineVisible(fractionalLine, sourceFile)) return false;
+  const h = headerH();
+  const height = window.innerHeight - h;
+  const current = y - window.scrollY - h;
+  return Math.abs(current - height * viewportFraction) <= height * CURSOR_TOLERANCE;
+}
+
+/** True if the preview of the source line lies well inside the visible area (below the header). */
+function isLineVisible(fractionalLine, sourceFile) {
+  const y = lineToScrollY(fractionalLine, sourceFile);
+  if (y === null) return false;
+  const h = headerH();
+  const top = window.scrollY + h;
+  const height = window.innerHeight - h;
+  return y >= top + height * 0.05 && y <= top + height * 0.9;
+}
+
+// ── Position anchor that survives reloads ───────────────────────────────────────────
+// Reassigning webview.html (live update while typing) reloads the page at the top. The
+// page stores the element at the top of its viewport (source file/line plus pixel offset)
+// in the webview state, which survives the reload, so the preview can return to exactly
+// where it was instead of jumping to a computed position.
+const canStore = typeof vscode.getState === 'function' && typeof vscode.setState === 'function';
+let anchorRafPending = false;
+function saveAnchor() {
+  if (!canStore || anchorRafPending || !initialPositioned) return;
+  anchorRafPending = true;
+  requestAnimationFrame(() => {
+    anchorRafPending = false;
+    const h = headerH();
+    for (const el of document.querySelectorAll('[data-source-line]')) {
+      const r = el.getBoundingClientRect();
+      if (r.bottom > h) {
+        const st = vscode.getState() || {};
+        st.anchor = { file: el.getAttribute('data-source-file'), line: parseInt(el.getAttribute('data-source-line')) || 0, delta: r.top - h };
+        vscode.setState(st);
+        return;
+      }
+    }
+  });
+}
+window.addEventListener('scroll', saveAnchor, { passive: true });
+
+/** Scrolls so the stored anchor element is where it was. Returns false if not possible. */
+function restoreAnchor(anchor) {
+  if (!anchor) return false;
+  let best = null, bestDist = Infinity;
+  document.querySelectorAll('[data-source-line]').forEach(el => {
+    if (el.getAttribute('data-source-file') !== anchor.file) return;
+    const d = Math.abs((parseInt(el.getAttribute('data-source-line')) || 0) - anchor.line);
+    if (d < bestDist) { bestDist = d; best = el; }
+  });
+  if (!best || bestDist > 3) return false;
+  window.scrollTo(0, best.getBoundingClientRect().top + window.scrollY - headerH() - anchor.delta);
+  return true;
+}
+
+/**
+ * After a live update: return to the stored position; only if the edited line would then
+ * not be visible, place it at its relative height (as the cursor sync does).
+ */
+function restoreAnchorOrCursor(fractionalLine, sourceFile, viewportFraction) {
+  const anchor = canStore ? (vscode.getState() || {}).anchor : null;
+  keepApplying(() => {
+    if (!restoreAnchor(anchor) || !isLineVisible(fractionalLine, sourceFile)) {
+      scrollToLineAt(fractionalLine, sourceFile, viewportFraction);
+    }
+  });
 }
 
 /**
@@ -113,7 +221,7 @@ function scrollElementToTop(el) {
     if (cancelled || !el.isConnected) return;
     const cur = window.pageYOffset || document.documentElement.scrollTop;
     if (lastSet >= 0 && Math.abs(cur - lastSet) > 4) { cancelled = true; return; }
-    const y = el.getBoundingClientRect().top + window.scrollY;
+    const y = el.getBoundingClientRect().top + window.scrollY - headerH();
     scrollingCount++;
     window.scrollTo(0, y);
     lastSet = window.pageYOffset || document.documentElement.scrollTop;
@@ -156,6 +264,7 @@ window.addEventListener('load', () => {
 });
 
 window.addEventListener('scroll', () => {
+  saveAnchor(); // also for programmatic scrolls (cursor sync), see "Position anchor"
   if (scrollingCount > 0) return;
 
   if (scrollRafPending) return;
@@ -179,7 +288,7 @@ window.addEventListener('scroll', () => {
 
     // Determine the active file from the viewport midpoint: the file owning the
     // last annotated element whose top is at or above the midpoint.
-    const midY = window.innerHeight / 5;
+    const midY = headerH() + (window.innerHeight - headerH()) / 5;
     let midAbove = null, midBelow = null;
     for (const el of elements) {
       const top = el.getBoundingClientRect().top;
@@ -207,10 +316,11 @@ window.addEventListener('scroll', () => {
     // bleed a line number from the wrong file into the editor reveal.
     if (sourceFile) {
       const fileEls = elements.filter(el => el.getAttribute('data-source-file') === sourceFile);
+      const topY = headerH();
       let topAbove = null, topBelow = null;
       for (const el of fileEls) {
         const top = el.getBoundingClientRect().top;
-        if (top <= 0) topAbove = el;
+        if (top <= topY) topAbove = el;
         else { topBelow = el; break; }
       }
       const topAnchor = topAbove || topBelow;
@@ -221,7 +331,7 @@ window.addEventListener('scroll', () => {
           const aY = topAbove.getBoundingClientRect().top;
           const bY = topBelow.getBoundingClientRect().top;
           const span = bY - aY;
-          sourceLine = aLine + (span > 0 ? Math.min(1, Math.max(0, -aY / span)) : 0) * (bLine - aLine);
+          sourceLine = aLine + (span > 0 ? Math.min(1, Math.max(0, (topY - aY) / span)) : 0) * (bLine - aLine);
         } else {
           sourceLine = parseInt(topAnchor.getAttribute('data-source-line'));
         }
@@ -234,7 +344,7 @@ window.addEventListener('scroll', () => {
 
     for (const h of headings) {
       const rect = h.getBoundingClientRect();
-      if (rect.top <= 100) {
+      if (rect.top <= 100 + headerH()) {
         const level = parseInt(h.tagName.substring(1));
         const text = h.textContent.trim();
         currentHeadings = currentHeadings.filter(item => item.level < level);
@@ -295,6 +405,64 @@ window.addEventListener('focus', () => {
   vscode.postMessage({ type: 'focus' });
 });
 
+// Scrolling with the mouse wheel over the preview (e.g. in the side bar) does not give the
+// webview the keyboard focus, so the 'focus' event above does not fire. Any direct use of
+// the preview therefore also tells the extension that the user is driving the preview, so
+// that the editor follows the preview's scrolling.
+let lastUserInput = 0;
+function userDrivesPreview() {
+  clearCursorLine();
+  const now = Date.now();
+  if (now - lastUserInput < 200) return;
+  lastUserInput = now;
+  vscode.postMessage({ type: 'focus' });
+}
+['wheel', 'mousedown', 'keydown', 'touchstart'].forEach(type =>
+  window.addEventListener(type, userDrivesPreview, { passive: true }));
+
+// ── Cursor line highlight ────────────────────────────────────────────────────────────
+// While the editor drives the sync (cursor moves, typing), the preview element that
+// contains the cursor's source line is highlighted (class sp-cursor-line, styled by the
+// preview header CSS), so the edited line is easy to find. Cleared when the user drives
+// the preview.
+let cursorEl = null;
+function highlightCursorLine(fractionalLine, sourceFile) {
+  let best = null;
+  for (const el of getAnnotatedElements(sourceFile)) {
+    if (parseInt(el.getAttribute('data-source-line')) <= fractionalLine) best = el; // innermost/last element starting at or before the line
+    else break;
+  }
+  if (best !== cursorEl) {
+    clearCursorLine();
+    if (best) { best.classList.add('sp-cursor-line'); cursorEl = best; }
+  }
+  positionCursorBar();
+}
+function clearCursorLine() {
+  if (cursorEl) cursorEl.classList.remove('sp-cursor-line');
+  cursorEl = null;
+  const bar = document.getElementById && document.getElementById('sp-cursor-hl');
+  if (bar) bar.style.display = 'none';
+}
+// The highlight is a separate bar over almost the full page width (styled by the preview
+// header CSS), so its left/right marks do not cover bullets or numbering of the element.
+function positionCursorBar() {
+  if (!cursorEl || !document.getElementById || !document.createElement || !document.body) return;
+  let bar = document.getElementById('sp-cursor-hl');
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'sp-cursor-hl';
+    document.body.appendChild(bar);
+  }
+  const r = cursorEl.getBoundingClientRect();
+  bar.style.top = (r.top + window.scrollY - 2) + 'px';
+  bar.style.height = (r.height + 4) + 'px';
+  bar.style.display = 'block';
+}
+// Keep the bar on its element when the layout changes (window size, images loading)
+window.addEventListener('resize', positionCursorBar);
+window.addEventListener('load', positionCursorBar, true);
+
 // ── Tracked change navigation ──────────────────────────────────────────────────────
 // Adjacent change markup (e.g. <del>old</del><ins>new</ins>, or consecutive inserted
 // paragraphs) forms one change. The change jumped to is placed at CHANGE_ANCHOR_FRACTION
@@ -328,7 +496,7 @@ function changeGroups() {
 /** Source position of the first annotated element at/below the viewport top (for window slides). */
 function viewportTopSource() {
   for (const el of document.querySelectorAll('[data-source-line]')) {
-    if (el.getBoundingClientRect().bottom > 0) {
+    if (el.getBoundingClientRect().bottom > headerH()) {
       return { sourceFile: el.getAttribute('data-source-file'), sourceLine: parseInt(el.getAttribute('data-source-line')) || 0 };
     }
   }
@@ -350,7 +518,7 @@ function gotoChange(direction) {
     if (index < 0 || index >= groups.length) index = -1;
   } else {
     // Search from the viewport top: "next" includes changes already visible on screen
-    const ref = window.scrollY;
+    const ref = window.scrollY + headerH();
     if (direction > 0) index = groups.findIndex(g => g.top > ref + 2);
     else for (let i = groups.length - 1; i >= 0; i--) { if (groups[i].top < ref - 2) { index = i; break; } }
   }
@@ -360,7 +528,7 @@ function gotoChange(direction) {
     return;
   }
   const g = groups[index];
-  window.scrollTo(0, Math.max(0, g.top - window.innerHeight * CHANGE_ANCHOR_FRACTION));
+  window.scrollTo(0, Math.max(0, g.top - headerH() - (window.innerHeight - headerH()) * CHANGE_ANCHOR_FRACTION));
   lastChangeJump = { index, scrollY: window.scrollY };
   flashChange(g.els);
   vscode.postMessage({ type: 'changeNavigated', index: index + 1, total: groups.length });
@@ -429,7 +597,12 @@ window.addEventListener('message', event => {
     scrollingCount++;
     initialPositioned = true;
     const fraction = typeof message.viewportFraction === 'number' ? message.viewportFraction : 0.4;
-    scrollToLineAt(message.sourceLine, message.sourceFile, fraction);
+    if (message.settle) restoreAnchorOrCursor(message.sourceLine, message.sourceFile, fraction);
+    // Typing in the same line: leave the preview alone while that line is visible.
+    // Cursor moves: only scroll when the line has drifted away from its target height.
+    else if (message.sameLine ? !isLineVisible(message.sourceLine, message.sourceFile)
+      : !isNearCursorTarget(message.sourceLine, message.sourceFile, fraction)) scrollToLineAt(message.sourceLine, message.sourceFile, fraction);
+    highlightCursorLine(message.sourceLine, message.sourceFile);
     setTimeout(() => scrollingCount = Math.max(0, scrollingCount - 1), 100);
   } else if (message.type === 'gotoChange') {
     // Jump to the next/previous tracked change (toolbar buttons, Alt+F5 / Shift+Alt+F5)

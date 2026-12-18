@@ -85,10 +85,6 @@ class StateManager {
     this.currentFileIndex = -1
     /** @type {Map<string,string>} Cache of rendered HTML for adjacent files */
     this.adjacentFileCache = new Map()
-    /** @type {import('vscode').ViewColumn|null} Last known editor column of the preview
-     *  panel. Tracked while the panel is visible because WebviewPanel.viewColumn becomes
-     *  undefined once the panel is hidden (e.g. covered by a text editor in its group). */
-    this.previewViewColumn = null
 
     // --- Transient runtime flags (set/cleared during scroll & preview operations) ------
     /** @type {number} >0 while the preview is being scrolled programmatically by the
