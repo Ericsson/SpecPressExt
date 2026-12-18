@@ -510,6 +510,11 @@
           "default": "",
           "description": "Path to the 38.101 data repository root (containing common/, ts-38.101-1/, etc.). When set, the Band Combinations pane becomes available. Relative paths are resolved from the workspace root."
         },
+        "specpress.followDiffEditor": {
+          "type": "boolean",
+          "default": true,
+          "description": "When a git diff of a specification file is shown (e.g. 'Open Changes', Timeline), the preview shows the same two versions: working copy vs. a commit as live preview with change tracking against that commit, commit vs. commit as static comparison of this file. Leaving the diff restores the previous change tracking."
+        },
         "specpress.enableDebugLogging": {
           "type": "boolean",
           "default": false,

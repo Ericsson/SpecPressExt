@@ -15,7 +15,7 @@ const { insertOmittedMarkers, resolveRepoRootForSpec } = require('./helpers')
  * @param {{ repoRoot: string, commit: string, shortHash: string }|null} commitRef - base version
  * @param {{ repoRoot: string, commit: string, shortHash: string }|'local'|null} baselineRef - compare version (null = no diff)
  */
-async function previewMultiple(state, config, ensureHandler, registerMessageHandler, buildResourceRoots, uris, commitRef, baselineRef) {
+async function previewMultiple(state, config, ensureHandler, registerMessageHandler, buildResourceRoots, uris, commitRef, baselineRef, options = {}) {
   console.log('[SpecPress] previewMultiple called with', uris.length, 'URIs')
 
   state.disposeListeners()
@@ -70,22 +70,30 @@ async function previewMultiple(state, config, ensureHandler, registerMessageHand
       // state.currentResolver drives the handler — use compare resolver when diffing
       state.currentResolver = compareResolver || oldResolver
 
-      if (state.panel) {
-        state._replacingPanel = true
-        state.panel.dispose()
-        state._replacingPanel = false
-        state.panel = null
-      }
-
       // localResourceRoots: current (compare) resolver + old resolver (if diff)
       // buildResourceRoots() uses state.currentResolver which is now set correctly
       const resourceRoots = buildResourceRoots()
       if (compareResolver) resourceRoots.push(vscode.Uri.file(oldResolver.rootDir))
 
-      state.panel = vscode.window.createWebviewPanel('specpressPreview', 'Multiple Files Preview',
-        vscode.ViewColumn.Beside, { enableScripts: true, localResourceRoots: resourceRoots })
-      state.panel.onDidDispose(() => state.onPanelDisposed())
-      registerMessageHandler()
+      if (options.reusePanel && state.panel && state.panel._isLivePreview) {
+        // Static comparison of a followed git diff: keep the live preview panel (and its
+        // column and listeners), only let it load the files of both commits. Replacing it
+        // opened the preview in a new column beside the diff editor every time.
+        state.panel.webview.options = Object.assign({}, state.panel.webview.options, { localResourceRoots: resourceRoots })
+        // Makes setupPreview() update the resource roots when the live preview is shown again
+        state.panel._changeTrackingCommit = '(static comparison)'
+      } else {
+        if (state.panel) {
+          state._replacingPanel = true
+          state.panel.dispose()
+          state._replacingPanel = false
+          state.panel = null
+        }
+        state.panel = vscode.window.createWebviewPanel('specpressPreview', 'Multiple Files Preview',
+          vscode.ViewColumn.Beside, { enableScripts: true, localResourceRoots: resourceRoots })
+        state.panel.onDidDispose(() => state.onPanelDisposed())
+        registerMessageHandler()
+      }
 
       // Set resolveImageUri on resolvers now that the panel exists
       // Must be done BEFORE ensureHandler so initHandler sees them already set

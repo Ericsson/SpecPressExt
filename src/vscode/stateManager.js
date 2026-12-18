@@ -65,6 +65,20 @@ class StateManager {
     this.changeTrackingRepoRoot = null
     /** @type {import('../../lib/common/fileResolver').FileResolver|null} Resolver for baseline files */
     this.changeTrackingResolver = null
+    /** @type {string|null} Key of the git diff editor the preview follows (specpress.followDiffEditor) */
+    this._diffFollowKey = null
+    /** @type {string|null} Key of a shown diff for which the user chose change tracking manually */
+    this._diffOverrideKey = null
+    /** @type {object|null} The followed commit-vs-commit diff (for scroll sync of the static comparison) */
+    this._staticDiff = null
+    /** @type {boolean} Next setupPreview() must re-render even if the followed diff did not change */
+    this._forcePreviewRefresh = false
+    /** @type {boolean} True while the preview is the static comparison of a commit-vs-commit diff */
+    this._diffStatic = false
+    /** @type {{commit, shortHash, repoRoot, resolver}|null} Change tracking from before the diff editor was followed */
+    this._savedTracking = null
+    /** @type {Function|null} Called after onPanelDisposed() restored the saved change tracking */
+    this.onTrackingRestored = null
     /** @type {string[]} Files in current preview context (current + neighbors) */
     this.contextFiles = []
     /** @type {number} Index of current editor file in contextFiles */
@@ -145,6 +159,37 @@ class StateManager {
     this.autoPreviewActive = false
     this.disposeListeners()
     this.resetMultiFileState()
+    this._diffFollowKey = null
+    this._diffStatic = false
+    this._diffOverrideKey = null
+    this._staticDiff = null
+    if (this.restoreTrackingAfterDiff() && this.onTrackingRestored) this.onTrackingRestored()
+  }
+
+  /** Saves the current change tracking before a diff editor's versions are applied (once per diff). */
+  saveTrackingForDiff() {
+    if (this._savedTracking) return
+    this._savedTracking = {
+      commit: this.changeTrackingCommit,
+      shortHash: this.changeTrackingShortHash,
+      repoRoot: this.changeTrackingRepoRoot,
+      resolver: this.changeTrackingResolver
+    }
+  }
+
+  /**
+   * Restores the change tracking saved by saveTrackingForDiff().
+   * @returns {boolean} true if something was restored.
+   */
+  restoreTrackingAfterDiff() {
+    const saved = this._savedTracking
+    if (!saved) return false
+    this._savedTracking = null
+    this.changeTrackingCommit = saved.commit
+    this.changeTrackingShortHash = saved.shortHash
+    this.changeTrackingRepoRoot = saved.repoRoot
+    this.changeTrackingResolver = saved.resolver
+    return true
   }
 }
 

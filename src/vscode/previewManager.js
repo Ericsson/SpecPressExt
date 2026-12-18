@@ -1,11 +1,12 @@
 const vscode = require('vscode')
 const path = require('path')
 const fs = require('fs')
-const { Md2Html, renderCRCoverPageHTML, createLocalResolver } = require('../../lib')
+const { Md2Html, renderCRCoverPageHTML, createLocalResolver, createCommitResolver } = require('../../lib')
 const { buildFileContext, buildContextPreview } = require('./contextPreviewBuilder')
 const { previewMultiple } = require('./multiFilePreviewBuilder')
 const { applyDiff } = require('./diffRenderer')
 const { resolveRepoRootForSpec } = require('./helpers')
+const { getActiveDiff, resolveDiff, findEditorFor, UNKNOWN } = require('./diffEditorFollower')
 
 /** Load scroll sync script from external file */
 const scrollSyncScriptPath = path.join(__dirname, 'scrollSync.js')
@@ -223,6 +224,19 @@ class PreviewManager {
       state.panel.title = this.previewTitlePrefix() + ': ' + message.headingPath
     }
 
+    // Preview→editor sync for the static comparison of a followed commit-vs-commit diff:
+    // scroll the diff editor (its right side; VS Code keeps the left side aligned).
+    if (state._diffStatic && state._staticDiff) {
+      if (state.editorScrollingCount || state.lastFocusedIsEditor) return
+      const diffEditor = findEditorFor(state._staticDiff.modifiedUri)
+      if (!diffEditor) return
+      const diffLine = Math.max(0, Math.floor(message.sourceLine || 0))
+      state.previewScrollingCount = (state.previewScrollingCount || 0) + 1
+      diffEditor.revealRange(new vscode.Range(diffLine, 0, diffLine, 0), vscode.TextEditorRevealType.AtTop)
+      setTimeout(() => state.previewScrollingCount = Math.max(0, (state.previewScrollingCount || 1) - 1), 100)
+      return
+    }
+
     // Preview→editor sync is only active when the user is driving the preview (i.e. the
     // preview was clicked/focused). Skip while the editor is focused or the preview is
     // itself being scrolled programmatically.
@@ -407,11 +421,136 @@ class PreviewManager {
   }
 
   /**
+   * Applies the versions of the active git diff editor to the preview (specpress.followDiffEditor).
+   * Working copy vs. commit: sets the change tracking baseline to that commit and returns the
+   * editor to render (the diff's right side). Commit vs. commit: opens the static comparison of
+   * this file. Leaving the diff restores the change tracking that was active before.
+   *
+   * @param {vscode.TextEditor} editor
+   * @returns {{editor?: vscode.TextEditor, handled?: boolean}} handled: nothing more to do.
+   */
+  followDiffEditor(editor) {
+    const state = this.state
+    const force = state._forcePreviewRefresh
+    state._forcePreviewRefresh = false
+    const diff = this.config.followDiffEditor ? getActiveDiff(this.config, editor) : null
+    if (diff === UNKNOWN) return state._diffStatic && state.panel ? { handled: true } : { editor }
+    if (!diff) {
+      if (state._diffFollowKey) this.leaveDiffEditor()
+      return { editor }
+    }
+
+    // The user enabled/disabled change tracking manually while this diff is shown: keep that.
+    if (diff.key === state._diffOverrideKey) {
+      const target = findEditorFor(diff.modifiedUri) || editor
+      if (!force && state.panel && state.currentEditor && target.document === state.currentEditor.document) {
+        state.currentEditor = target
+        return { handled: true }
+      }
+      return { editor: target }
+    }
+
+    // Same diff as before: the other side was clicked, or both editor listeners fired.
+    if (diff.key === state._diffFollowKey && state.panel && !force) {
+      if (state._diffStatic) return { handled: true }
+      const target = findEditorFor(diff.modifiedUri) || editor
+      if (state.currentEditor && target.document === state.currentEditor.document) {
+        state.currentEditor = target
+        return { handled: true }
+      }
+      return { editor: target }
+    }
+
+    const resolved = resolveDiff(diff)
+    if (state._diffFollowKey) this.leaveDiffEditor()
+    if (!resolved) return { editor }
+
+    state.saveTrackingForDiff()
+    state._diffFollowKey = diff.key
+    if (resolved.mode === 'static') {
+      state._diffStatic = true
+      Promise.resolve(this.previewMultiple([vscode.Uri.file(diff.filePath)], resolved.base, resolved.compare, { reusePanel: true }))
+        .then(() => this.syncStaticDiffScroll(diff))
+      return { handled: true }
+    }
+
+    if (state.changeTrackingCommit !== resolved.base.commit) {
+      const specRoot = this.config.findSpecRootFor(diff.filePath) || path.dirname(diff.filePath)
+      state.changeTrackingCommit = resolved.base.commit
+      state.changeTrackingShortHash = resolved.base.shortHash
+      state.changeTrackingRepoRoot = resolved.repoRoot
+      state.changeTrackingResolver = createCommitResolver(resolved.repoRoot, specRoot, resolved.base.commit)
+    }
+    vscode.commands.executeCommand('setContext', 'specpress.changeTrackingActive', true)
+    return { editor: findEditorFor(diff.modifiedUri) || editor }
+  }
+
+  /**
+   * Editor → preview scroll sync for the static comparison of a commit-vs-commit diff.
+   * Both sides of the diff editor scroll the preview (line numbers of the right side).
+   */
+  syncStaticDiffScroll(diff) {
+    const state = this.state
+    if (!state.panel || !state._diffStatic || state._diffFollowKey !== diff.key) return
+    state._staticDiff = diff
+    const sides = [diff.originalUri.toString(), diff.modifiedUri.toString()]
+    // sourceFile null: the static comparison contains only this file, and the paths written
+    // into the comparison need not match the diff editor's path spelling.
+    const post = (line) => {
+      if (!state.panel) return
+      state.editorScrollingCount = (state.editorScrollingCount || 0) + 1
+      state.panel.webview.postMessage({ type: 'scrollTo', sourceLine: line, sourceFile: null })
+      setTimeout(() => state.editorScrollingCount = Math.max(0, (state.editorScrollingCount || 1) - 1), 100)
+    }
+    if (state.scrollSync) state.scrollSync.dispose()
+    state.scrollSync = vscode.window.onDidChangeTextEditorVisibleRanges(e => {
+      if (!state._diffStatic || state.previewScrollingCount || !sides.includes(e.textEditor.document.uri.toString())) return
+      state.lastFocusedIsEditor = true
+      const vr = e.visibleRanges[0]
+      if (vr) post(vr.start.line)
+    })
+    const current = vscode.window.visibleTextEditors.find(e => sides.includes(e.document.uri.toString()))
+    if (current && current.visibleRanges[0]) setTimeout(() => post(current.visibleRanges[0].start.line), 500)
+  }
+
+  /**
+   * Stops following a diff editor and restores the change tracking from before.
+   * A manual choice for a diff (_diffOverrideKey) is kept, so returning to that diff keeps it.
+   */
+  leaveDiffEditor() {
+    const state = this.state
+    state._diffFollowKey = null
+    state._diffStatic = false
+    state._staticDiff = null
+    if (state.restoreTrackingAfterDiff()) {
+      vscode.commands.executeCommand('setContext', 'specpress.changeTrackingActive', !!state.changeTrackingCommit)
+    }
+  }
+
+  /**
+   * Called by "Enable/Disable Change Tracking" before they refresh the preview: the manual
+   * choice wins over the versions of a git diff that is currently shown, and stays after it.
+   */
+  prepareManualTrackingChange() {
+    const state = this.state
+    const diff = this.config.followDiffEditor && state.currentEditor ? getActiveDiff(this.config, state.currentEditor) : null
+    state._savedTracking = null
+    state._diffFollowKey = null
+    state._diffStatic = false
+    state._staticDiff = null
+    state._diffOverrideKey = diff && diff !== UNKNOWN ? diff.key : null
+    state._forcePreviewRefresh = true
+  }
+
+  /**
    * Sets up or updates the preview panel for a given editor.
    * @param {vscode.TextEditor} editor - The editor whose document to preview.
    */
   setupPreview(editor) {
     if (!editor) return
+    const follow = this.followDiffEditor(editor)
+    if (follow.handled) return
+    editor = follow.editor
     const filePath = editor.document.uri.fsPath
     const isMarkdown = editor.document.languageId === 'markdown'
     const isAsn = filePath.endsWith('.asn')
@@ -446,11 +585,14 @@ class PreviewManager {
     vscode.commands.executeCommand('setContext', 'specpress.isMultiFilePreview', false)
     vscode.commands.executeCommand('setContext', 'specpress.isDiffPreview', false)
 
-    // Recreate the panel when localResourceRoots need to change (change tracking
-    // toggled, or no panel exists yet). Reuse the existing panel for normal file switches
-    // to avoid focus disruption and disposal cascades.
-    const needNewPanel = !state.panel || state.panel._changeTrackingActive !== !!state.changeTrackingCommit
+    // Create the panel only if there is none or it is not a live preview panel (static
+    // comparison, CR cover page). A change of the change tracking baseline only updates the
+    // webview's resource roots: recreating the panel moved the preview to a new editor group
+    // (ViewColumn.Beside is relative to the active editor) and re-opened the source editor.
+    const needNewPanel = !state.panel || !state.panel._isLivePreview
     if (needNewPanel) {
+      // Replace a static/CR panel in its own column, not beside the active editor
+      const column = (state.panel && state.panel.viewColumn) || vscode.ViewColumn.Beside
       if (state.panel) {
         state._replacingPanel = true
         state.panel.dispose()
@@ -467,12 +609,13 @@ class PreviewManager {
       state.currentResolver = createLocalResolver(repoRoot, specRoot)
 
       state.panel = vscode.window.createWebviewPanel('specpressPreview', 'Preview',
-        vscode.ViewColumn.Beside, {
+        column, {
           enableScripts: true,
           retainContextWhenHidden: true,
           localResourceRoots: this.buildResourceRoots()
         })
-      state.panel._changeTrackingActive = !!state.changeTrackingCommit
+      state.panel._isLivePreview = true
+      state.panel._changeTrackingCommit = state.changeTrackingCommit || null
       // Remember the panel's column while it is visible (it becomes undefined once the
       // panel is hidden), so we can detect editors that later cover it.
       if (state.panel.viewColumn) state.previewViewColumn = state.panel.viewColumn
@@ -503,14 +646,31 @@ class PreviewManager {
       state.handler = null
       this.ensureHandler(this.config.getSpecRootForFile(filePath))
 
-      // Refocus editor after panel creation
-      setTimeout(() => {
-        vscode.window.showTextDocument(editor.document, editor.viewColumn, false)
-      }, 100)
+      // Refocus editor after panel creation. Not for a diff editor: showTextDocument would
+      // open its side as a separate, normal editor.
+      if (!state._diffFollowKey) {
+        setTimeout(() => {
+          vscode.window.showTextDocument(editor.document, editor.viewColumn, false)
+        }, 100)
+      }
     } else {
       const specRoot = this.config.findSpecRootFor(filePath) || this.config.wsRoot || path.dirname(filePath)
       const repoRoot = resolveRepoRootForSpec(specRoot)
       state.currentResolver = createLocalResolver(repoRoot, specRoot)
+      // Change tracking switched on/off or to another baseline: let the webview load the
+      // baseline commit's files (images) and rebuild the handler for the new resolvers.
+      if (state.panel._changeTrackingCommit !== (state.changeTrackingCommit || null)) {
+        state.panel.webview.options = Object.assign({}, state.panel.webview.options, {
+          localResourceRoots: this.buildResourceRoots()
+        })
+        state.panel._changeTrackingCommit = state.changeTrackingCommit || null
+        if (state.changeTrackingResolver) {
+          const ctResolver = state.changeTrackingResolver
+          ctResolver.resolveImageUri = (absPath) =>
+            state.panel.webview.asWebviewUri(vscode.Uri.file(ctResolver.getAbsPath(absPath))).toString()
+        }
+        state.handler = null
+      }
       this.ensureHandler(this.config.getSpecRootForFile(filePath))
     }
 
@@ -660,6 +820,18 @@ class PreviewManager {
       // event with the editor in its new column, which then runs the setup below.
       if (this.relocateActiveEditorOffPreviewColumn({ reSetupPreview: false, editor: ed })) return
 
+      // Entering, leaving or switching a followed git diff editor (same document possible)
+      if (state.panel && !state.isMultiFilePreview && this.config.followDiffEditor) {
+        const diff = getActiveDiff(this.config, ed)
+        const key = diff && diff !== UNKNOWN ? diff.key : null
+        if (diff !== UNKNOWN && key !== (state._diffFollowKey || null) && key !== (state._diffOverrideKey || null)) {
+          state.contextStartIdx = -1
+          state.contextEndIdx = -1
+          this.setupPreview(ed)
+          return
+        }
+      }
+
       if (state.currentEditor && ed.document === state.currentEditor.document) {
         state.currentEditor = ed
         state.lastFocusedIsEditor = true
@@ -697,7 +869,8 @@ class PreviewManager {
   relocateActiveEditorOffPreviewColumn({ reSetupPreview, editor } = {}) {
     const state = this.state
     const ed = editor || vscode.window.activeTextEditor
-    if (!state.panel || state.isMultiFilePreview || state._relocatingEditor) return false
+    // Static comparison of a followed diff: keep moving the diff editor out of the preview's column
+    if (!state.panel || (state.isMultiFilePreview && !state._diffStatic) || state._relocatingEditor) return false
     if (!ed || !ed.viewColumn || !state.previewViewColumn || ed.viewColumn !== state.previewViewColumn) return false
     if (!this.isPreviewSource(ed.document)) return false
 
@@ -789,13 +962,13 @@ class PreviewManager {
    * Builds and displays a multi-file preview.
    * Delegates to multiFilePreviewBuilder.
    */
-  async previewMultiple(uris, commitRef, baselineRef) {
+  async previewMultiple(uris, commitRef, baselineRef, options = {}) {
     await previewMultiple(
       this.state, this.config,
       (specRoot) => this.ensureHandler(specRoot),
       () => this.registerMessageHandler(),
       () => this.buildResourceRoots(),
-      uris, commitRef, baselineRef
+      uris, commitRef, baselineRef, options
     )
   }
 }

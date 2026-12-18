@@ -45,6 +45,11 @@ class ConfigLoader {
     return this.raw.get('deriveSectionNumbers', false)
   }
 
+  /** @returns {boolean} Whether the preview follows the versions of a git diff editor. */
+  get followDiffEditor() {
+    return this.raw.get('followDiffEditor', true)
+  }
+
   /** @returns {string} Front page data path (raw config value). */
   get frontPageData() {
     return this.raw.get('frontPageData', '') || this.raw.get('coverPageData', '')

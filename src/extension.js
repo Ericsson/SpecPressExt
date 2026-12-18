@@ -8,6 +8,7 @@ const { PreviewManager } = require('./vscode/previewManager')
 const { exportHtml } = require('./vscode/exportHtml')
 const { exportDocx } = require('./vscode/exportDocx')
 const { NOT_CONFIGURED_MSG, pickCommit, pickVersions } = require('./vscode/helpers')
+const { getActiveDiff, UNKNOWN: DIFF_UNKNOWN } = require('./vscode/diffEditorFollower')
 const { getRepoRoot, createCommitResolver, cleanupDiagramCache } = require('../lib')
 
 const _cleanupTimers = new Map()
@@ -315,6 +316,8 @@ function activate(context) {
         filters: { 'Markdown': ['md', 'markdown', 'asn'] }
       }))
       if (!uris) return
+      // A manually started multi-file preview ends following a diff editor
+      if (state._diffFollowKey) previewMgr.leaveDiffEditor()
 
       let commitRef = null
       let baselineRef = null
@@ -435,6 +438,8 @@ function activate(context) {
 
       const baselineCommit = await pickCommit(repoRoot, 'Select baseline commit for change tracking')
       if (!baselineCommit) return
+      // The manual choice wins over a git diff that is currently shown (and stays after it)
+      previewMgr.prepareManualTrackingChange()
 
       await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: 'Loading baseline for change tracking...' },
@@ -470,6 +475,7 @@ function activate(context) {
     }),
 
     vscode.commands.registerCommand('specpress.disableChangeTracking', async () => {
+      previewMgr.prepareManualTrackingChange()
       state.changeTrackingCommit = null
       state.changeTrackingRepoRoot = null
       state.changeTrackingShortHash = null
@@ -802,7 +808,8 @@ function activate(context) {
   context.subscriptions.push(
     vscode.window.onDidChangeActiveTextEditor(editor => {
       if (!editor) return
-      if (state.isMultiFilePreview) return  // never interrupt an active multi-file preview
+      // never interrupt an active multi-file preview (but leave the static view of a followed diff)
+      if (state.isMultiFilePreview && !state._diffStatic) return
       if (state.autoPreviewActive) {
         if (config.resolveSpecRoots().length) previewMgr.setupPreview(editor)
         return
@@ -826,6 +833,33 @@ function activate(context) {
       }
     })
   )
+
+  // Follow git diff editors (specpress.followDiffEditor). The active-editor events above
+  // usually cover this; tab changes catch the cases where the active tab changes later.
+  state.onTrackingRestored = () =>
+    vscode.commands.executeCommand('setContext', 'specpress.changeTrackingActive', !!state.changeTrackingCommit)
+  if (vscode.window.tabGroups) {
+    let tabTimer = null
+    context.subscriptions.push(
+      vscode.window.tabGroups.onDidChangeTabs(() => {
+        if (tabTimer) clearTimeout(tabTimer)
+        tabTimer = setTimeout(() => {
+          if (!state.panel || !state.autoPreviewActive || !config.followDiffEditor) return
+          if (state.isMultiFilePreview && !state._diffStatic) return
+          const editor = vscode.window.activeTextEditor
+          if (!editor) return
+          const diff = getActiveDiff(config, editor)
+          if (diff === DIFF_UNKNOWN) return
+          const key = diff ? diff.key : null
+          if (key !== (state._diffFollowKey || null) && key !== (state._diffOverrideKey || null)) {
+            state.contextStartIdx = -1
+            state.contextEndIdx = -1
+            previewMgr.setupPreview(editor)
+          }
+        }, 100)
+      })
+    )
+  }
 
   // Re-initialize handler when settings change
   context.subscriptions.push(

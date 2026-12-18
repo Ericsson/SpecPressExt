@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The preview follows git diffs** — When a git diff of a specification file (markdown or ASN.1) is opened from the Source Control pane or the Git Graph/Timeline, the preview shows the same two versions. Working copy vs. a commit: live preview with change tracking against that commit (the preview always renders the right side, also when the left side is clicked). Commit vs. commit: static comparison of this file, with scroll sync in both directions. A diff against the index (unstaged changes) is compared against HEAD. Enabling or disabling change tracking manually while a diff is shown overrides it; otherwise, leaving the diff restores the change tracking that was active before. New setting `specpress.followDiffEditor` (default `true`). Not covered yet: diffs opened with "Open Changes" from a file's context menu.
+
 ### Fixed
 
+- **Change tracking kept showing baseline images of the previous commit** after switching the baseline from one commit to another while the preview was open (the preview's resource roots still pointed to the old commit's files); the preview panel is now recreated when the baseline commit changes.
 - **DOCX DIFF export failed in MS Word when the author name contained non-ASCII characters** — e.g. the default author derived from the commit message *"Finalize CR0002: rename CRxxxx.json → CR0002.json"* (written by the `finalize-cr` CI job). Author names are now reduced to printable ASCII before they are passed to MS Word or LibreOffice: arrows, dashes and typographic quotes become ASCII equivalents (`→` → `->`), accents are removed (`ö` → `o`), double quotes and backslashes become `'` and `/`, and other characters become `_` (via specpress `sanitizeAuthorName`).
 
 ## [0.8.1] - 2026-12-17
