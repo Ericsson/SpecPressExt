@@ -19,7 +19,7 @@ const VIEW_ID = 'specpressPreview'
 const HEADER_COMMANDS = new Set([
   'specpress.previousChange', 'specpress.nextChange',
   'specpress.toggleChangeTracking', 'specpress.disableChangeTracking',
-  'specpress.restoreMultiPreview', 'specpress.chooseMultiPreview',
+  'specpress.restoreMultiPreview', 'specpress.chooseMultiPreview', 'specpress.checkSpecLinks',
 ])
 
 class PreviewViewProvider {
@@ -281,6 +281,7 @@ const HEADER_HTML = `<div id="sp-header">
     <button id="sp-track" title="Change tracking on/off">Changes</button>
     <button id="sp-multi" title="Multi-page preview: entire specification, a recent selection, or choose (Ctrl+Shift+M: the last one)">Multi</button>
     <button id="sp-live" title="Back to the live preview of the file in the editor">Live</button>
+    <button id="sp-check" title="Check linked files and cross references of the entire specification (Problems panel)">Check</button>
     <button id="sp-expand" title="More options">&#8943;</button>
     <button id="sp-close" title="Close the preview">&#10005;</button>
   </div>
@@ -332,6 +333,7 @@ const HEADER_SCRIPT = `
   $('sp-track').addEventListener('click', () => cmd(state.tracking ? 'specpress.disableChangeTracking' : 'specpress.toggleChangeTracking'));
   $('sp-multi').addEventListener('click', () => cmd('specpress.chooseMultiPreview'));
   $('sp-live').addEventListener('click', () => api.postMessage({ type: 'spLive' }));
+  $('sp-check').addEventListener('click', () => cmd('specpress.checkSpecLinks'));
   $('sp-close').addEventListener('click', () => api.postMessage({ type: 'spClosePreview' }));
   $('sp-expand').addEventListener('click', () => {
     header.classList.toggle('sp-expanded');

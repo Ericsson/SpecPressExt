@@ -152,6 +152,10 @@
         "title": "SpecPress: Multi-Page Preview of ..."
       },
       {
+        "command": "specpress.checkSpecLinks",
+        "title": "SpecPress: Check Linked Files of the Specification"
+      },
+      {
         "command": "specpress.editSection",
         "title": "SpecPress: Edit this section"
       },

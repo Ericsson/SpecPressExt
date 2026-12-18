@@ -32,6 +32,7 @@ const { SectionSymbolProvider } = require('./vscode/sectionSymbolProvider')
 const { SectionHoverProvider } = require('./vscode/sectionHoverProvider')
 const { SectionDiagnostics } = require('./vscode/sectionDiagnostics')
 const { checkLinksCommand } = require('./vscode/linkCheck')
+const { ReferenceHoverProvider, LiveLinkCheck } = require('./vscode/referenceTools')
 const { insertReference } = require('./vscode/insertReference')
 const { HeadingCompletionProvider, TRIGGER_CHARACTERS: HeadingCompletionTriggers } = require('./vscode/headingCompletionProvider')
 
@@ -384,8 +385,13 @@ function activate(context) {
     vscode.languages.registerHoverProvider(
       { language: 'markdown' },
       new SectionHoverProvider(config)
-    )
+    ),
+    // Cross references: derived number and heading/caption text of the target as tooltip
+    vscode.languages.registerHoverProvider({ language: 'markdown' }, new ReferenceHoverProvider(config))
   )
+
+  // Linked files and cross references of open markdown files, checked while editing (Problems panel)
+  new LiveLinkCheck(config).register(context)
 
   // Section numbering problems as diagnostics (Problems panel) with quick fixes
   const sectionDiagnostics = new SectionDiagnostics(config)
@@ -496,6 +502,16 @@ function activate(context) {
         return
       }
       await checkLinksCommand(config, uri, allUris)
+    }),
+
+    // Header button "Check": linked files and cross references of the entire specification root
+    vscode.commands.registerCommand('specpress.checkSpecLinks', async () => {
+      const root = exportForm && exportForm.specRoot()
+      if (!root) {
+        vscode.window.showWarningMessage(NOT_CONFIGURED_MSG)
+        return
+      }
+      await checkLinksCommand(config, vscode.Uri.file(root))
     }),
 
     vscode.commands.registerCommand('specpress.insertReference', () => insertReference(config)),
