@@ -41,6 +41,7 @@ async function previewMultiple(state, config, ensureHandler, registerMessageHand
         : collectFiles(uris.map(u => u.fsPath))
 
       const filePaths = files.filter(f => f.endsWith('.md') || f.endsWith('.markdown'))
+      state.multiFileOutlineFiles = files // outline (replaced by the newer version's files for a comparison)
 
       // Always use findSpecRootFor (works regardless of deriveSectionNumbers setting)
       const specRoot = files.length > 0 ? config.findSpecRootFor(files[0]) : ''
@@ -141,6 +142,7 @@ async function previewMultiple(state, config, ensureHandler, registerMessageHand
         const compareFiles = baselineRef === 'local'
           ? collectFiles(uris.map(u => u.fsPath))
           : collectFilesFromCommit(baselineRef.repoRoot, uris.map(u => u.fsPath), baselineRef.commit)
+        state.multiFileOutlineFiles = compareFiles // outline of the shown (newer) version
         let compareContent = concatenateFiles(
           compareFiles,
           (f) => compareResolver.readFile(f, 'utf8'),

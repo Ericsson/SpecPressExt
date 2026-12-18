@@ -184,6 +184,27 @@ function makeProvider(configured = true) {
     assert.strictEqual(await pending, true)
   })
 
+  await test('outline: opened by the webview, sent without reload, embedded after a reload', () => {
+    let opened = 0
+    const p = new PreviewViewProvider({ isConfigured: () => true, onEnable() {}, onOutlineOpen: () => opened++, getHeaderState: () => header })
+    const v = makeView()
+    p.resolveWebviewView(v)
+    const panel = p.open()
+    v._msg({ type: 'spOutlineOpen', open: true })
+    assert.strictEqual(p.outlineOpen, true)
+    assert.strictEqual(opened, 1)
+    const items = [{ level: 2, number: '5.1', title: 'Overview', file: '/s/a.md', line: 0, anchor: 'sec_5_1' }]
+    v.webview.posted.length = 0
+    p.setOutline(items)
+    p.setOutline(items) // unchanged: not sent again
+    assert.strictEqual(v.webview.posted.filter(m => m.type === 'spOutline').length, 1)
+    panel.webview.html = '<html><head></head><body></body></html>'
+    assert.ok(v.webview.html.includes('"anchor":"sec_5_1"'), 'outline embedded in the page')
+    assert.ok(v.webview.html.includes('id="sp-outline"') && v.webview.html.includes('id="sp-outline-btn"'))
+    v._msg({ type: 'spOutlineOpen', open: false })
+    assert.strictEqual(p.outlineOpen, false)
+  })
+
   console.log(`\n${passed} passed, ${failed} failed`)
   process.exit(failed ? 1 : 0)
 })()

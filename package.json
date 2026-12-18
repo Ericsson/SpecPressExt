@@ -144,6 +144,10 @@
         "title": "SpecPress: Show multi-page preview"
       },
       {
+        "command": "specpress.chooseMultiPreview",
+        "title": "SpecPress: Multi-Page Preview of ..."
+      },
+      {
         "command": "specpress.editSection",
         "title": "SpecPress: Edit this section"
       },

@@ -32,6 +32,8 @@ class StateManager {
     this.multiFilePaths = null
     /** @type {string[]|null} All source file paths (md + asn) used in multi-file preview */
     this.multiFileAllFiles = null
+    /** @type {string[]|null} Files whose headings the outline lists in the multi-file preview */
+    this.multiFileOutlineFiles = null
     /** @type {number} Start index of rendered context window */
     this.contextStartIdx = -1
     /** @type {number} End index of rendered context window */

@@ -40,6 +40,26 @@ const state = new StateManager()
 
 /** @type {PreviewManager|null} */
 let previewMgr = null
+/** Recently used multi-page preview scopes (set in activate) */
+let recentMultiScopes = () => []
+let rememberMultiScope = () => {}
+
+/** Short label of a multi-page preview scope: the selected files/folders. */
+function scopeLabel(scope) {
+  const roots = config.resolveSpecRoots()
+  return scope.paths.map(p => {
+    const root = roots.find(r => p.toLowerCase().startsWith(r.toLowerCase()))
+    const rel = root ? path.relative(path.dirname(root), p) : path.basename(p)
+    return rel || path.basename(p)
+  }).join(', ')
+}
+
+/** Versions of a multi-page preview scope, e.g. "local", "abc1234", "abc1234 vs local". */
+function scopeVersions(scope) {
+  const base = scope.commitRef ? scope.commitRef.shortHash : 'local'
+  if (!scope.baselineRef) return base
+  return `${base} vs ${scope.baselineRef === 'local' ? 'local' : scope.baselineRef.shortHash}`
+}
 
 /** @type {CommentManager|null} */
 let commentMgr = null
@@ -78,6 +98,8 @@ function activate(context) {
       if (editor) previewMgr.setupPreview(editor)
       else previewView.showStartPage('Open a specification file (markdown or ASN.1) in the editor; the preview follows it.')
     },
+    // "Outline" opened (or the preview reloaded with an open outline): send the headings
+    onOutlineOpen: () => previewMgr.refreshOutline(),
     // "Live" in the multi-page preview: live preview of a spec file open in the editor
     onLive: () => {
       const isLocal = (ed) => isSpecEditor(ed) && ed.document.uri.scheme === 'file'
@@ -107,6 +129,17 @@ function activate(context) {
     vscode.window.registerWebviewViewProvider(PREVIEW_VIEW_ID, previewView, { webviewOptions: { retainContextWhenHidden: true } })
   )
   previewMgr = new PreviewManager(state, config, extensionDir, previewView)
+
+  // Recently used scopes of the multi-page preview (files/folders and versions), newest first.
+  // Only previews started by the user; static comparisons of followed git diffs are not kept.
+  const RECENT_SCOPES_KEY = 'specpress.recentMultiPreviewScopes'
+  recentMultiScopes = () => context.workspaceState.get(RECENT_SCOPES_KEY, [])
+  rememberMultiScope = (uris, commitRef, baselineRef) => {
+    const entry = { paths: uris.map(u => u.fsPath), commitRef: commitRef || null, baselineRef: baselineRef || null }
+    const key = JSON.stringify(entry)
+    const list = [entry, ...recentMultiScopes().filter(e => JSON.stringify(e) !== key)].slice(0, 6)
+    context.workspaceState.update(RECENT_SCOPES_KEY, list)
+  }
 
   // Initialize logger based on configuration or environment variable
   const enableLogging = process.env.VSCODE_SPECPRESS_DEBUG === 'true' || config.raw.get('enableDebugLogging', false)
@@ -400,6 +433,7 @@ function activate(context) {
       }
 
       await previewMgr.previewMultiple(uris, commitRef, baselineRef, true)
+      rememberMultiScope(uris, commitRef, baselineRef)
       state.autoPreviewActive = true
     }),
 
@@ -535,7 +569,10 @@ function activate(context) {
     }),
 
     vscode.commands.registerCommand('specpress.restoreMultiPreview', () => {
-      let uris = state.lastMultiFileUris
+      // The last multi-page preview started by the user (not a static comparison opened by
+      // following a git diff), else specpress.multiPagePreviewDefaultPath
+      const last = recentMultiScopes()[0]
+      let uris = last ? last.paths.map(p => vscode.Uri.file(p)) : null
       if (!uris) {
         const defaultPath = config.multiPagePreviewDefaultPath
         if (!defaultPath) {
@@ -554,12 +591,37 @@ function activate(context) {
       }
       vscode.commands.executeCommand('specpress.previewMultiple', uris[0], uris, {
         skipCommitPicker: true,
-        restoreCommitRef: state.lastMultiFileCommitRef || null,
-        restoreBaselineRef: state.lastMultiFileBaselineRef || null
+        restoreCommitRef: last ? last.commitRef : null,
+        restoreBaselineRef: last ? last.baselineRef : null
       })
     }),
 
-    // Jump between tracked changes in the preview (toolbar arrows, Alt+F5 / Shift+Alt+F5)
+    // Header button "Multi": choose the scope of the multi-page preview
+    vscode.commands.registerCommand('specpress.chooseMultiPreview', async () => {
+      const specRoots = config.resolveSpecRoots()
+      if (!specRoots.length) {
+        vscode.window.showWarningMessage(NOT_CONFIGURED_MSG)
+        return
+      }
+      const items = [
+        ...specRoots.map(root => ({
+          label: '$(book) Entire specification',
+          description: specRoots.length > 1 ? path.basename(root) : 'local files',
+          scope: { paths: [root], commitRef: null, baselineRef: null },
+        })),
+        ...recentMultiScopes().map(e => ({ label: '$(history) ' + scopeLabel(e), description: scopeVersions(e), scope: e })),
+      ]
+      const pick = await vscode.window.showQuickPick(items, {
+        placeHolder: 'Multi-page preview of ... (other selections: Explorer context menu "SpecPress: Preview Selected")'
+      })
+      if (!pick) return
+      const uris = pick.scope.paths.map(p => vscode.Uri.file(p))
+      vscode.commands.executeCommand('specpress.previewMultiple', uris[0], uris, {
+        skipCommitPicker: true,
+        restoreCommitRef: pick.scope.commitRef,
+        restoreBaselineRef: pick.scope.baselineRef,
+      })
+    }),
     vscode.commands.registerCommand('specpress.nextChange', () => previewMgr.gotoChange(1)),
     vscode.commands.registerCommand('specpress.previousChange', () => previewMgr.gotoChange(-1)),
 

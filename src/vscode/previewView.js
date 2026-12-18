@@ -19,7 +19,7 @@ const VIEW_ID = 'specpressPreview'
 const HEADER_COMMANDS = new Set([
   'specpress.previousChange', 'specpress.nextChange',
   'specpress.toggleChangeTracking', 'specpress.disableChangeTracking',
-  'specpress.restoreMultiPreview',
+  'specpress.restoreMultiPreview', 'specpress.chooseMultiPreview',
 ])
 
 class PreviewViewProvider {
@@ -37,6 +37,20 @@ class PreviewViewProvider {
     this._handler = null       // message handler of the preview (set via webview.onDidReceiveMessage)
     this._waiters = []
     this._options = { enableScripts: true, localResourceRoots: [] }
+    this.outlineOpen = false   // the preview's outline is open (reported by the webview)
+    this._outline = { items: [], message: '' }
+  }
+
+  /**
+   * Sets the document outline shown by the preview's "Outline" button (no reload).
+   * @param {object[]} items - Headings: { level, number, title, file, line, anchor }
+   * @param {string} [message] - Shown instead of the list if there are no items.
+   */
+  setOutline(items, message = '') {
+    const next = { items: items || [], message }
+    if (JSON.stringify(next) === JSON.stringify(this._outline)) return
+    this._outline = next
+    if (this.view && this.panel) this.view.webview.postMessage({ type: 'spOutline', outline: next })
   }
 
   resolveWebviewView(view) {
@@ -149,6 +163,11 @@ class PreviewViewProvider {
     if (message.type === 'spClosePreview') { this._closePanel(); return }
     if (message.type === 'spEnablePreview') { this.hooks.onEnable(); return }
     if (message.type === 'spLive') { (this.hooks.onLive || this.hooks.onEnable)(); return }
+    if (message.type === 'spOutlineOpen') {
+      this.outlineOpen = !!message.open
+      if (this.outlineOpen && this.hooks.onOutlineOpen) this.hooks.onOutlineOpen()
+      return
+    }
     if (message.type === 'spSetFollowDiff') {
       vscode.workspace.getConfiguration('specpress').update('followDiffEditor', !!message.value, vscode.ConfigurationTarget.Global)
       return
@@ -182,9 +201,10 @@ class PreviewViewProvider {
   /** Adds the fixed header to a preview HTML document. */
   _decorate(html) {
     const state = JSON.stringify(this._headerState()).replace(/</g, '\\u003c')
-    const style = `<style>${HEADER_CSS}</style>`
-    const header = HEADER_HTML
-    const script = `<script>window.__spHeaderInitial = ${state};\n${HEADER_SCRIPT}</script>`
+    const outline = JSON.stringify(this._outline).replace(/</g, '\\u003c')
+    const style = `<style>${HEADER_CSS}${OUTLINE_CSS}</style>`
+    const header = HEADER_HTML + OUTLINE_HTML
+    const script = `<script>window.__spHeaderInitial = ${state};\nwindow.__spOutlineInitial = ${outline};\n${HEADER_SCRIPT}\n${OUTLINE_SCRIPT}</script>`
     let out = /<\/head>/i.test(html) ? html.replace(/<\/head>/i, style + '</head>') : style + html
     out = /<body[^>]*>/i.test(out) ? out.replace(/<body[^>]*>/i, m => m + header) : header + out
     out = /<\/body>/i.test(out) ? out.replace(/<\/body>(?![\s\S]*<\/body>)/i, script + '</body>') : out + script
@@ -220,11 +240,12 @@ const HEADER_CSS = `
 
 const HEADER_HTML = `<div id="sp-header">
   <div class="sp-row">
+    <button id="sp-outline-btn" title="Document outline">Outline</button>
     <span class="sp-title" id="sp-title"></span>
     <button id="sp-prev" title="Previous tracked change (Shift+Alt+F5)">&#9650;</button>
     <button id="sp-next" title="Next tracked change (Alt+F5)">&#9660;</button>
     <button id="sp-track" title="Change tracking on/off">Changes</button>
-    <button id="sp-multi" title="Show multi-page preview (Ctrl+Shift+M)">Multi</button>
+    <button id="sp-multi" title="Multi-page preview: entire specification, a recent selection, or choose (Ctrl+Shift+M: the last one)">Multi</button>
     <button id="sp-live" title="Back to the live preview of the file in the editor">Live</button>
     <button id="sp-expand" title="More options">&#8943;</button>
     <button id="sp-close" title="Close the preview">&#10005;</button>
@@ -242,7 +263,10 @@ const HEADER_SCRIPT = `
   const header = document.getElementById('sp-header');
   const $ = (id) => document.getElementById(id);
   window.__spHeaderHeight = () => header ? header.offsetHeight : 0;
-  const pad = () => { document.body.style.paddingTop = (header.offsetHeight + 8) + 'px'; };
+  const pad = () => {
+    document.body.style.paddingTop = (header.offsetHeight + 8) + 'px';
+    if (window.__spOutlineLayout) window.__spOutlineLayout();
+  };
   let state = window.__spHeaderInitial || {};
   function render() {
     $('sp-title').textContent = state.title || '';
@@ -261,7 +285,7 @@ const HEADER_SCRIPT = `
   $('sp-prev').addEventListener('click', () => cmd('specpress.previousChange'));
   $('sp-next').addEventListener('click', () => cmd('specpress.nextChange'));
   $('sp-track').addEventListener('click', () => cmd(state.tracking ? 'specpress.disableChangeTracking' : 'specpress.toggleChangeTracking'));
-  $('sp-multi').addEventListener('click', () => cmd('specpress.restoreMultiPreview'));
+  $('sp-multi').addEventListener('click', () => cmd('specpress.chooseMultiPreview'));
   $('sp-live').addEventListener('click', () => api.postMessage({ type: 'spLive' }));
   $('sp-close').addEventListener('click', () => api.postMessage({ type: 'spClosePreview' }));
   $('sp-expand').addEventListener('click', () => { header.classList.toggle('sp-expanded'); pad(); });
@@ -271,6 +295,254 @@ const HEADER_SCRIPT = `
   });
   window.addEventListener('resize', pad);
   render();
+})();
+`
+
+// ── Document outline (header button "Outline") ─────────────────────────────────────
+// Numbered headings of all files (sent by the extension, see outline.js) as a foldable
+// tree on the left of the page. Wide view: the page moves right (split). Narrow view: the
+// outline lies over the page and closes after a click on a heading. Open state, width and
+// folding survive reloads (webview state).
+
+const OUTLINE_MIN_PAGE = 450 // page width if the stylesheet sets no max-width
+
+const OUTLINE_CSS = `
+#sp-outline { position: fixed; left: 0; bottom: 0; top: 30px; width: 260px; display: none; flex-direction: column;
+  z-index: 10001; background: var(--vscode-sideBar-background, #f3f3f3); color: var(--vscode-sideBar-foreground, #333);
+  border-right: 1px solid var(--vscode-sideBarSectionHeader-border, #ccc);
+  font-family: var(--vscode-font-family, sans-serif); font-size: 12px; }
+body.sp-outline-open #sp-outline { display: flex; }
+body.sp-outline-overlay #sp-outline { box-shadow: 3px 0 10px rgba(0,0,0,.3); }
+#sp-outline .sp-ol-tools { flex: 0 0 auto; display: flex; gap: 4px; padding: 3px 6px;
+  border-bottom: 1px solid var(--vscode-sideBarSectionHeader-border, #ddd); }
+#sp-outline .sp-ol-tools button { background: transparent; color: inherit; border: 1px solid transparent; border-radius: 3px;
+  padding: 1px 6px; cursor: pointer; font: inherit; }
+#sp-outline .sp-ol-tools button:hover { background: var(--vscode-toolbar-hoverBackground, rgba(0,0,0,.08)); }
+#sp-ol-list { flex: 1 1 auto; overflow: auto; padding: 2px 0 6px; }
+#sp-outline .sp-ol-row { display: flex; align-items: baseline; white-space: nowrap; cursor: pointer; padding: 1px 6px 1px 0; }
+#sp-outline .sp-ol-row:hover { background: var(--vscode-list-hoverBackground, rgba(0,0,0,.06)); }
+#sp-outline .sp-ol-row.sp-ol-current { background: var(--vscode-list-inactiveSelectionBackground, rgba(0,120,212,.15)); font-weight: 600; }
+#sp-outline .sp-ol-twisty { flex: 0 0 14px; width: 14px; text-align: center; opacity: .75; }
+#sp-outline .sp-ol-num { margin-right: 6px; }
+#sp-outline .sp-ol-title { overflow: hidden; text-overflow: ellipsis; }
+#sp-outline .sp-ol-msg { padding: 6px 8px; opacity: .8; white-space: normal; }
+#sp-ol-handle { position: absolute; top: 0; bottom: 0; right: -3px; width: 6px; cursor: col-resize; }
+body.sp-outline-split #sp-cursor-hl { left: calc(var(--sp-outline-w, 260px) + 6px); }
+`
+
+const OUTLINE_HTML = `<div id="sp-outline">
+  <div class="sp-ol-tools">
+    <button id="sp-ol-expand" title="Show all sub-sections">Expand</button>
+    <button id="sp-ol-collapse" title="Hide all sub-sections">Collapse</button>
+    <button id="sp-ol-default" title="Show levels 1 to 4, hide deeper sub-sections">Default</button>
+  </div>
+  <div id="sp-ol-list"></div>
+  <div id="sp-ol-handle" title="Drag to change the width"></div>
+</div>`
+
+const OUTLINE_SCRIPT = `
+(function () {
+  const api = window.__spVscode || (window.__spVscode = acquireVsCodeApi());
+  const $ = (id) => document.getElementById(id);
+  const box = $('sp-outline'), list = $('sp-ol-list'), btn = $('sp-outline-btn');
+  if (!box || !list || !btn) return;
+  const DEFAULT_OPEN_LEVELS = 4; // headings of level 1-4 are shown, deeper ones folded
+  const saved = ((api.getState && api.getState()) || {}).outline || {};
+  const ol = { open: !!saved.open, width: saved.width || 260, folded: saved.folded || {} };
+  let data = window.__spOutlineInitial || { items: [], message: '' };
+  let currentIdx = -1;
+
+  function save() {
+    if (!api.getState) return;
+    const st = api.getState() || {};
+    st.outline = { open: ol.open, width: ol.width, folded: ol.folded };
+    api.setState(st);
+  }
+  const headerH = () => (window.__spHeaderHeight ? window.__spHeaderHeight() : 0);
+  // The outline lies over the page if the page would get less than its own width next to
+  // it (max-width of the page in the stylesheet, e.g. 750px in the built-in 3GPP CSS).
+  let pageWidth = 0;
+  function pageMaxWidth() {
+    if (!pageWidth) {
+      const mw = parseFloat(getComputedStyle(document.body).maxWidth);
+      pageWidth = isFinite(mw) && mw > 0 ? mw : ${OUTLINE_MIN_PAGE};
+    }
+    return pageWidth;
+  }
+  const overlay = () => window.innerWidth - ol.width - 12 < pageMaxWidth();
+
+  // Heading element of an outline item: by its reference anchor (sec_5_1), else by its
+  // number (folder headings generated by the preview have other ids)
+  let byNumber = null;
+  function findHeading(it) {
+    const el = document.getElementById(it.anchor);
+    if (el) return el;
+    if (!byNumber) {
+      byNumber = new Map();
+      document.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach(h => {
+        const n = (h.textContent || '').trim().split(/\\s+/)[0];
+        if (n && !byNumber.has(n)) byNumber.set(n, h);
+      });
+    }
+    return byNumber.get(it.number) || null;
+  }
+
+  function layout() {
+    const body = document.body;
+    body.classList.toggle('sp-outline-open', ol.open);
+    body.classList.toggle('sp-outline-overlay', ol.open && overlay());
+    body.classList.toggle('sp-outline-split', ol.open && !overlay());
+    const w = Math.max(120, Math.min(ol.width, window.innerWidth - (overlay() ? 40 : 200)));
+    box.style.width = w + 'px';
+    box.style.top = headerH() + 'px';
+    body.style.setProperty('--sp-outline-w', w + 'px');
+    body.style.paddingLeft = ol.open && !overlay() ? (w + 12) + 'px' : '';
+    btn.classList.toggle('sp-on', ol.open);
+  }
+  window.__spOutlineLayout = layout;
+
+  const hasChildren = (i) => i + 1 < data.items.length && data.items[i + 1].level > data.items[i].level;
+  const keyOf = (it) => it.anchor + '|' + it.number;
+  const expanded = (i) => {
+    const f = ol.folded[keyOf(data.items[i])];
+    return f === undefined ? data.items[i].level < DEFAULT_OPEN_LEVELS : !f;
+  };
+
+  function render() {
+    list.textContent = '';
+    if (!data.items.length) {
+      const m = document.createElement('div');
+      m.className = 'sp-ol-msg';
+      m.textContent = data.message || 'Loading the outline...';
+      list.appendChild(m);
+      return;
+    }
+    let hideBelow = Infinity;
+    data.items.forEach((it, i) => {
+      if (it.level > hideBelow) return;
+      hideBelow = Infinity;
+      const row = document.createElement('div');
+      row.className = 'sp-ol-row';
+      row.dataset.idx = i;
+      row.style.paddingLeft = ((it.level - 1) * 12) + 'px';
+      row.title = it.number + ' ' + it.title;
+      const tw = document.createElement('span');
+      tw.className = 'sp-ol-twisty';
+      if (hasChildren(i)) {
+        tw.textContent = expanded(i) ? '\\u25BE' : '\\u25B8';
+        tw.dataset.toggle = '1';
+        if (!expanded(i)) hideBelow = it.level;
+      }
+      const num = document.createElement('span');
+      num.className = 'sp-ol-num';
+      num.textContent = it.number;
+      const title = document.createElement('span');
+      title.className = 'sp-ol-title';
+      title.textContent = it.title;
+      row.append(tw, num, title);
+      list.appendChild(row);
+    });
+    markCurrent(true);
+  }
+
+  // Click: twisty folds/unfolds, the row jumps to the section
+  list.addEventListener('click', (e) => {
+    const row = e.target.closest && e.target.closest('.sp-ol-row');
+    if (!row) return;
+    const i = parseInt(row.dataset.idx);
+    const it = data.items[i];
+    if (e.target.dataset && e.target.dataset.toggle) {
+      ol.folded[keyOf(it)] = expanded(i);
+      save();
+      render();
+      return;
+    }
+    gotoItem(it);
+  });
+
+  function gotoItem(it) {
+    const target = findHeading(it);
+    if (target) {
+      // Rendered: jump there; the preview drives, so the editor follows
+      api.postMessage({ type: 'focus' });
+      window.scrollTo(0, target.getBoundingClientRect().top + window.scrollY - headerH() - 4);
+    } else {
+      // Not rendered (outside the live preview's window): open it, the preview follows
+      api.postMessage({ type: 'openFile', sourceFile: it.file, sourceLine: it.line, atTop: true });
+    }
+    if (overlay()) setOpen(false);
+  }
+
+  function setAll(fold) {
+    data.items.forEach((it, i) => { if (hasChildren(i)) ol.folded[keyOf(it)] = fold; });
+    save();
+    render();
+  }
+  $('sp-ol-expand').addEventListener('click', () => setAll(false));
+  $('sp-ol-collapse').addEventListener('click', () => setAll(true));
+  // Default: as when opened (levels 1-4 shown, deeper ones folded)
+  $('sp-ol-default').addEventListener('click', () => { ol.folded = {}; save(); render(); });
+
+  function setOpen(open) {
+    ol.open = open;
+    save();
+    layout();
+    api.postMessage({ type: 'spOutlineOpen', open });
+    if (open) render();
+  }
+  btn.addEventListener('click', () => setOpen(!ol.open));
+
+  // Width: drag the right edge
+  $('sp-ol-handle').addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    const move = (ev) => { ol.width = Math.max(120, ev.clientX); layout(); };
+    const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); save(); };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  });
+
+  // Current section: the last heading at or above the top of the preview (below the header)
+  function markCurrent(force) {
+    if (!ol.open || !data.items.length) return;
+    const top = headerH() + 8;
+    let idx = -1;
+    for (let i = 0; i < data.items.length; i++) {
+      const el = findHeading(data.items[i]);
+      if (!el) continue;
+      if (el.getBoundingClientRect().top <= top) idx = i; else break;
+    }
+    if (idx === currentIdx && !force) return;
+    currentIdx = idx;
+    let row = null;
+    list.querySelectorAll('.sp-ol-row').forEach(r => {
+      const i = parseInt(r.dataset.idx);
+      r.classList.remove('sp-ol-current');
+      if (idx >= 0 && i <= idx) row = r; // folded: the nearest visible heading above
+    });
+    if (row) {
+      row.classList.add('sp-ol-current');
+      const rr = row.getBoundingClientRect(), lr = list.getBoundingClientRect();
+      if (rr.top < lr.top || rr.bottom > lr.bottom) row.scrollIntoView({ block: 'nearest' });
+    }
+  }
+  let rafPending = false;
+  window.addEventListener('scroll', () => {
+    if (rafPending) return;
+    rafPending = true;
+    requestAnimationFrame(() => { rafPending = false; markCurrent(false); });
+  }, { passive: true });
+
+  window.addEventListener('message', (e) => {
+    if (e.data && e.data.type === 'spOutline') { data = e.data.outline || { items: [], message: '' }; if (ol.open) render(); }
+  });
+  window.addEventListener('resize', layout);
+
+  layout();
+  if (ol.open) {
+    render();
+    api.postMessage({ type: 'spOutlineOpen', open: true }); // after a reload: make sure the extension sends the outline
+    setTimeout(() => markCurrent(true), 300);
+  }
 })();
 `
 

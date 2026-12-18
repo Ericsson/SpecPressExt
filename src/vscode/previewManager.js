@@ -8,6 +8,7 @@ const { applyDiff } = require('./diffRenderer')
 const { resolveRepoRootForSpec } = require('./helpers')
 const { getActiveDiff, resolveDiff, findEditorFor, UNKNOWN } = require('./diffEditorFollower')
 const { initialWindow, slideWindow, makeSizeOf } = require('./contextWindow')
+const { OutlineCache } = require('./outline')
 
 /** Load scroll sync script from external file */
 const scrollSyncScriptPath = path.join(__dirname, 'scrollSync.js')
@@ -65,6 +66,59 @@ class PreviewManager {
     this.config = config
     this.extensionDir = extensionDir
     this.previewView = previewView
+    this.outlineCache = new OutlineCache()
+    this._outlineTimer = null
+  }
+
+  /**
+   * Sends the document outline (numbered headings of all files) to the preview, if the
+   * outline is open. Live preview: all files of the specification root (unsaved editor
+   * content included). Multi-page preview / static comparison: the files shown there.
+   */
+  refreshOutline() {
+    const state = this.state
+    if (!this.previewView || !this.previewView.outlineOpen || !state.panel) return
+    let files = []
+    let specRoot = ''
+    let readFile
+    if (state.isMultiFilePreview) {
+      files = state.multiFileOutlineFiles || []
+      specRoot = files.length ? this.config.getSpecRootForFile(files[0]) : ''
+      const resolver = state.currentResolver
+      readFile = (f) => resolver ? resolver.readFile(f, 'utf8') : fs.readFileSync(f, 'utf8')
+    } else if (state.currentEditor) {
+      specRoot = this.config.getSpecRootForFile(state.currentEditor.document.uri.fsPath)
+      files = state.contextFiles || []
+      const openDocs = new Map(vscode.workspace.textDocuments
+        .filter(d => d.uri.scheme === 'file')
+        .map(d => [path.normalize(d.uri.fsPath).toLowerCase(), d]))
+      readFile = (f) => {
+        const doc = openDocs.get(path.normalize(f).toLowerCase())
+        return doc ? doc.getText() : fs.readFileSync(f, 'utf8')
+      }
+    }
+    if (!specRoot) {
+      this.previewView.setOutline([], 'The outline lists derived section numbers: enable "specpress.deriveSectionNumbers".')
+      return
+    }
+    let items = []
+    try {
+      items = this.outlineCache.headings(specRoot, files, readFile)
+    } catch (e) {
+      this.previewView.setOutline([], `The outline could not be built: ${e.message}`)
+      return
+    }
+    this.previewView.setOutline(items, items.length ? '' : 'No numbered headings found.')
+  }
+
+  /** refreshOutline() after a short delay (coalesces typing and file switches). */
+  refreshOutlineSoon(delay = 300) {
+    if (!this.previewView || !this.previewView.outlineOpen) return
+    if (this._outlineTimer) clearTimeout(this._outlineTimer)
+    this._outlineTimer = setTimeout(() => {
+      this._outlineTimer = null
+      this.refreshOutline()
+    }, delay)
   }
 
   /**
@@ -236,7 +290,8 @@ class PreviewManager {
           vscode.window.showTextDocument(doc, vscode.ViewColumn.One).then(editor => {
             const pos = new vscode.Position(line, 0)
             editor.selection = new vscode.Selection(pos, pos)
-            editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter)
+            editor.revealRange(new vscode.Range(pos, pos),
+              message.atTop ? vscode.TextEditorRevealType.AtTop : vscode.TextEditorRevealType.InCenter)
             // Switch to live preview (same behaviour as "Edit this section")
             state.isMultiFilePreview = false
             this.setupPreview(editor)
@@ -671,6 +726,7 @@ class PreviewManager {
     const html = buildContextPreview(state, this.config, () => this.ensureHandler(this.config.getSpecRootForFile(filePath)))
     state.panel.webview.html = html
     state.panel.title = this.previewTitlePrefix()
+    this.refreshOutlineSoon(0)
 
     // Position the preview once the webview is ready (see webviewReady handler). Use the
     // editor's top VISIBLE line rather than the cursor line, so switching to an
@@ -708,6 +764,7 @@ class PreviewManager {
           }
           const html = buildContextPreview(state, this.config, () => this.ensureHandler(this.config.getSpecRootForFile(state.currentEditor.document.uri.fsPath)))
           state.panel.webview.html = html
+          this.refreshOutlineSoon(0)
         }, 500)
       }
     })
@@ -718,6 +775,7 @@ class PreviewManager {
       if (!state.currentEditor) return
 
       const savedPath = doc.uri.fsPath
+      if (state.contextFiles.includes(savedPath)) this.refreshOutlineSoon()
       if (state.contextFiles.includes(savedPath) || doc.fileName.endsWith('.json')) {
         state.adjacentFileCache.delete(savedPath)
         const html = buildContextPreview(state, this.config, () => this.ensureHandler(this.config.getSpecRootForFile(state.currentEditor.document.uri.fsPath)))
@@ -923,6 +981,7 @@ class PreviewManager {
       () => this.buildResourceRoots(),
       uris, commitRef, baselineRef
     )
+    this.refreshOutline()
   }
 }
 
