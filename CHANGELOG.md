@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **DOCX DIFF export failed in MS Word when the author name contained non-ASCII characters** — e.g. the default author derived from the commit message *"Finalize CR0002: rename CRxxxx.json → CR0002.json"* (written by the `finalize-cr` CI job). Author names are now reduced to printable ASCII before they are passed to MS Word or LibreOffice: arrows, dashes and typographic quotes become ASCII equivalents (`→` → `->`), accents are removed (`ö` → `o`), double quotes and backslashes become `'` and `/`, and other characters become `_` (via specpress `sanitizeAuthorName`).
+
 ## [0.8.1] - 2026-12-17
 
 ### Fixed
