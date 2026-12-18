@@ -6,8 +6,8 @@ const { ConfigLoader } = require('./vscode/configLoader')
 const { StateManager } = require('./vscode/stateManager')
 const { PreviewManager } = require('./vscode/previewManager')
 const { PreviewViewProvider, VIEW_ID: PREVIEW_VIEW_ID } = require('./vscode/previewView')
-const { exportHtml } = require('./vscode/exportHtml')
-const { exportDocx } = require('./vscode/exportDocx')
+const { ExportForm } = require('./vscode/exportForm')
+const { ReleaseForm } = require('./vscode/releaseForm')
 const { NOT_CONFIGURED_MSG, pickCommit, pickVersions } = require('./vscode/helpers')
 const { getActiveDiff, UNKNOWN: DIFF_UNKNOWN } = require('./vscode/diffEditorFollower')
 const { getRepoRoot, createCommitResolver, cleanupDiagramCache } = require('../lib')
@@ -40,6 +40,12 @@ const state = new StateManager()
 
 /** @type {PreviewManager|null} */
 let previewMgr = null
+/** @type {import('./vscode/exportForm').ExportForm|null} */
+let exportForm = null
+/** @type {import('./vscode/releaseForm').ReleaseForm|null} */
+let releaseForm = null
+/** Opens the export form in the preview side bar (set in activate) */
+let openExportForm = async () => {}
 /** Recently used multi-page preview scopes (set in activate) */
 let recentMultiScopes = () => []
 let rememberMultiScope = () => {}
@@ -86,8 +92,9 @@ function activate(context) {
   const extensionDir = path.join(__dirname, '..')
 
   // The preview lives in a webview view in the secondary side bar (see previewView.js)
-  const isSpecEditor = (ed) => ed && (ed.document.languageId === 'markdown' || ed.document.fileName.endsWith('.asn'))
-    && config.isInsideSpecRoot(ed.document.uri.fsPath)
+  // Files the preview can show: markdown and ASN.1 in the spec root, and CR JSON files (history/CR*.json)
+  const isSpecEditor = (ed) => !!ed && (previewMgr.isCRJsonFile(ed.document.uri.fsPath)
+    || ((ed.document.languageId === 'markdown' || ed.document.fileName.endsWith('.asn')) && config.isInsideSpecRoot(ed.document.uri.fsPath)))
   const previewView = new PreviewViewProvider({
     isConfigured: () => config.resolveSpecRoots().length > 0,
     onEnable: () => {
@@ -100,6 +107,10 @@ function activate(context) {
     },
     // "Outline" opened (or the preview reloaded with an open outline): send the headings
     onOutlineOpen: () => previewMgr.refreshOutline(),
+    // Messages of the export form
+    onExportMessage: (m) => exportForm && exportForm.handle(m),
+    // Messages of the "Release, Version, CR" section
+    onReleaseMessage: (m) => releaseForm && releaseForm.handle(m),
     // "Live" in the multi-page preview: live preview of a spec file open in the editor
     onLive: () => {
       const isLocal = (ed) => isSpecEditor(ed) && ed.document.uri.scheme === 'file'
@@ -129,6 +140,41 @@ function activate(context) {
     vscode.window.registerWebviewViewProvider(PREVIEW_VIEW_ID, previewView, { webviewOptions: { retainContextWhenHidden: true } })
   )
   previewMgr = new PreviewManager(state, config, extensionDir, previewView)
+
+  // Export form in the preview side bar
+  exportForm = new ExportForm({ state, config, context, extensionDir, post: (m) => previewView.postExport(m) })
+  // "Release, Version, CR": switch the working copy to a release or a CR branch
+  releaseForm = new ReleaseForm({
+    context,
+    repoRoot: () => exportForm.repoRoot(),
+    specRoot: () => exportForm.specRoot(),
+    post: (m) => previewView.postToView(m),
+    onSwitched: () => {
+      // Other files on disk now: fresh version lists and preview
+      exportForm._candidates = null
+      exportForm.sendData(true)
+      if (state.panel && state.currentEditor && !state.isMultiFilePreview) {
+        state.contextStartIdx = -1
+        state.contextEndIdx = -1
+        previewMgr.setupPreview(state.currentEditor)
+      }
+    },
+  })
+  openExportForm = async (uri, allUris, format) => {
+    if (!config.resolveSpecRoots().length) {
+      vscode.window.showWarningMessage(NOT_CONFIGURED_MSG)
+      return
+    }
+    const uris = allUris && allUris.length ? allUris : (uri && uri.fsPath ? [uri] : null)
+    if (!(await previewView.reveal())) return
+    if (uris) exportForm.showForSelection(uris, format)
+    else {
+      const s = exportForm.settings
+      if (format) s.format = format
+      exportForm.saveSettings(s)
+      exportForm.post({ type: 'spExportShow', data: exportForm.data(true) })
+    }
+  }
 
   // Recently used scopes of the multi-page preview (files/folders and versions), newest first.
   // Only previews started by the user; static comparisons of followed git diffs are not kept.
@@ -437,37 +483,12 @@ function activate(context) {
       state.autoPreviewActive = true
     }),
 
-    vscode.commands.registerCommand('specpress.exportSelectedAsDocx', async (uri, allUris) => {
-      if (!config.resolveSpecRoots().length) {
-        vscode.window.showWarningMessage(NOT_CONFIGURED_MSG)
-        return
-      }
-      const uris = allUris || (uri ? [uri] : await vscode.window.showOpenDialog({
-        canSelectMany: true,
-        canSelectFiles: true,
-        canSelectFolders: true,
-        filters: { 'Markdown': ['md', 'markdown', 'asn'] }
-      }))
-      if (!uris) return
-
-      await exportDocx(state, config, context, uri, uris)
-    }),
-
-    vscode.commands.registerCommand('specpress.exportHtml', async (uri, allUris) => {
-      if (!config.resolveSpecRoots().length) {
-        vscode.window.showWarningMessage(NOT_CONFIGURED_MSG)
-        return
-      }
-      await exportHtml(state, config, extensionDir, uri, allUris)
-    }),
-
-    vscode.commands.registerCommand('specpress.exportSelectedAsHtml', async (uri, allUris) => {
-      if (!config.resolveSpecRoots().length) {
-        vscode.window.showWarningMessage(NOT_CONFIGURED_MSG)
-        return
-      }
-      await exportHtml(state, config, extensionDir, uri, allUris)
-    }),
+    // Export: the form in the preview side bar (exportForm.js). From the Explorer, the
+    // selected files/folders are preselected ("Selected files").
+    vscode.commands.registerCommand('specpress.export', (uri, allUris) => openExportForm(uri, allUris)),
+    vscode.commands.registerCommand('specpress.exportSelectedAsDocx', (uri, allUris) => openExportForm(uri, allUris, 'docx')),
+    vscode.commands.registerCommand('specpress.exportHtml', (uri, allUris) => openExportForm(uri, allUris, 'html')),
+    vscode.commands.registerCommand('specpress.exportSelectedAsHtml', (uri, allUris) => openExportForm(uri, allUris, 'html')),
 
     vscode.commands.registerCommand('specpress.checkLinks', async (uri, allUris) => {
       if (!config.resolveSpecRoots().length) {
@@ -924,8 +945,9 @@ function activate(context) {
         return
       }
       if (!hintShown && !state.panel && config.resolveSpecRoots().length) {
-        const isSpec = (editor.document.languageId === 'markdown' || editor.document.fileName.endsWith('.asn'))
-          && config.isInsideSpecRoot(editor.document.uri.fsPath)
+        const isSpec = previewMgr.isCRJsonFile(editor.document.uri.fsPath)
+          || ((editor.document.languageId === 'markdown' || editor.document.fileName.endsWith('.asn'))
+            && config.isInsideSpecRoot(editor.document.uri.fsPath))
         if (isSpec) {
           hintShown = true
           vscode.window.showInformationMessage(
@@ -945,6 +967,10 @@ function activate(context) {
 
   // Follow git diff editors (specpress.followDiffEditor). The active-editor events above
   // usually cover this; tab changes catch the cases where the active tab changes later.
+  // Export form: "Selected files" without Explorer selection = the file in the editor
+  context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(ed => {
+    if (ed && exportForm && !exportForm.selection && ed.document.uri.scheme === 'file') exportForm.sendData()
+  }))
   state.onTrackingRestored = () =>
     vscode.commands.executeCommand('setContext', 'specpress.changeTrackingActive', !!state.changeTrackingCommit)
   if (vscode.window.tabGroups) {

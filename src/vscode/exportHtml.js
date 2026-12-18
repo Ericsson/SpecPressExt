@@ -1,148 +1,97 @@
 const vscode = require('vscode')
 const path = require('path')
-const { getRepoRoot, exportHtml: exportHtmlCore, collectFiles, collectFilesFromCommit, formatExportMessage } = require('../../lib')
-const { pickVersions, pickDiffSectionScope, collectFilesFromUris, collectFilesFromCommitUris, formatExportTimestamp, showExportNotification, warnIfMscgenMissing } = require('./helpers')
-const { selectCoverPage } = require('./coverPageSelector')
+const { exportHtml: exportHtmlCore, formatExportMessage } = require('../../lib')
+const { collectFilesFromUris, collectFilesFromCommitUris, showExportNotification, warnIfMscgenMissing } = require('./helpers')
+const { resolveCoverPage } = require('./coverPageSelector')
 const { confirmLinksBeforeExport } = require('./linkCheck')
+const { repoRootOf, toVersions } = require('./exportDocx')
 
 /**
- * Handles the "Export as HTML" command from the explorer context menu.
- * Supports exporting a single version or a diff between two versions.
- * All file I/O and rendering is delegated to specpress exportHtml().
+ * HTML export with the settings of the export form (side bar): one version, or an HTML
+ * diff of two versions (first = old, second = new). All file I/O and rendering is
+ * delegated to specpress exportHtml().
+ *
+ * @param {import('./stateManager').StateManager} state
+ * @param {import('./configLoader').ConfigLoader} config
+ * @param {string} extensionDir
+ * @param {object} o
+ * @param {vscode.Uri[]} o.uris - Files/folders to export.
+ * @param {{ref: string}[]} o.versions - One or two versions ('' = local files).
+ * @param {'none'|'standard'|'cr'} o.coverPage
+ * @param {boolean} o.onlyChanged - Diff: only the changed sections.
+ * @param {string} o.outputPath
+ * @returns {Promise<boolean>} true if a file was written.
  */
-async function exportHtml(state, config, extensionDir, uri, allUris) {
-  const uris = allUris || (uri ? [uri] : await vscode.window.showOpenDialog({
-    canSelectMany: true,
-    canSelectFiles: true,
-    canSelectFolders: true,
-    filters: { 'Markdown': ['md', 'markdown', 'asn'] }
-  }))
-  if (!uris) return
-
-  let repoRoot
-  try {
-    const firstPath = uris[0].fsPath
-    repoRoot = getRepoRoot(require('fs').statSync(firstPath).isDirectory() ? firstPath : path.dirname(firstPath))
-  } catch (e) {
-    repoRoot = null
-  }
-
-  let commitRef = null
-  let baselineRef = null
-  if (repoRoot) {
-    const versions = await pickVersions(
-      repoRoot,
-      'Select version for HTML export',
-      'Compare against (select to export as HTML diff, or choose None to skip)'
-    )
-    if (versions === null) return
-    const base = versions[0]
-    commitRef = base.shortHash ? { repoRoot, commit: base.commitInput, shortHash: base.shortHash } : null
-    const compare = versions.length > 1 ? versions[1] : null
-    if (compare) {
-      baselineRef = compare.shortHash
-        ? { repoRoot, commit: compare.commitInput, shortHash: compare.shortHash }
-        : 'local'
-    }
-  }
-
-  const shortHash = commitRef ? commitRef.shortHash : null
-  const commitInput = commitRef ? commitRef.commit : null
-  const isDiff = baselineRef !== null
-  const compareCommit = baselineRef === 'local' ? 'local' : (baselineRef ? baselineRef.commit : null)
-  const compareShortHash = baselineRef === 'local' ? 'local' : (baselineRef ? baselineRef.shortHash : null)
+async function runHtmlExport(state, config, extensionDir, o) {
+  const uris = o.uris
+  const repoRoot = repoRootOf(uris)
+  const versions = toVersions(repoRoot, (o.versions.length ? o.versions : [{ ref: '' }]).slice(0, 2))
+  if (!versions) return false
+  const base = versions[0]
+  const compare = versions[1] || null
+  const isDiff = !!compare
 
   const specRoot = config.findSpecRootFor(uris[0].fsPath)
   const sectionSpecRoot = config.getSpecRootForFile(uris[0].fsPath)
 
-  const coverPageChoice = await selectCoverPage(config, specRoot)
-  if (!coverPageChoice) return
-
-  // For a diff: only the changed sections, or all selected ones
-  let onlyChanged = false
-  if (isDiff) {
-    const scope = await pickDiffSectionScope()
-    if (scope === null) return
-    onlyChanged = scope
-  }
+  const cover = await resolveCoverPage(config, specRoot, o.coverPage)
+  if (!cover) return false
+  const { frontPageData, crCoverPageData } = cover
 
   // Missing linked files (images, JsonTables, ...) would make the export incomplete
-  const checkVersions = [{ commit: commitInput, label: shortHash || 'local' }]
-  if (isDiff) checkVersions.push({ commit: compareCommit === 'local' ? null : compareCommit, label: compareShortHash || 'local' })
-  if (!await confirmLinksBeforeExport({ config, uris, repoRoot, versions: checkVersions })) return
+  const checkVersions = versions.map(v => ({ commit: v.commitInput || null, label: v.label }))
+  if (!await confirmLinksBeforeExport({ config, uris, repoRoot, versions: checkVersions })) return false
 
-  const frontPageData = coverPageChoice.type === 'standard' ? coverPageChoice.frontPage : null
-  const crCoverPageData = coverPageChoice.type === 'cr' ? coverPageChoice.crData : null
-
-  const inputPaths = uris.map(u => u.fsPath)
-  const files = shortHash
-    ? collectFilesFromCommitUris(repoRoot, uris, commitInput)
+  const files = base.commitInput
+    ? collectFilesFromCommitUris(repoRoot, uris, base.commitInput)
     : collectFilesFromUris(uris)
   if (files.length === 0) {
-    vscode.window.showErrorMessage(shortHash
-      ? `No markdown or ASN.1 files found in ${commitInput}`
+    vscode.window.showErrorMessage(base.commitInput
+      ? `No markdown or ASN.1 files found in ${base.shortHash}`
       : 'No markdown or ASN.1 files found in selection')
-    return
+    return false
   }
-
-  const ts = formatExportTimestamp()
-  let defaultName
-  if (isDiff) {
-    const baseLabel = shortHash || 'local'
-    const compareLabel = compareShortHash || 'local'
-    defaultName = `${ts} DIFF_${baseLabel}_vs_${compareLabel}.html`
-  } else {
-    defaultName = shortHash ? `${ts} Export_${shortHash}.html` : `${ts} Export.html`
-  }
-
-  const saveUri = await vscode.window.showSaveDialog({
-    filters: { 'HTML': ['html'] },
-    defaultUri: vscode.Uri.file(path.join(config.getExportFolder(state.lastExportFolder), defaultName))
-  })
-  if (!saveUri) return
-  state.lastExportFolder = path.dirname(saveUri.fsPath)
 
   warnIfMscgenMissing()
 
   try {
     let result
-    const label = shortHash ? `${commitInput} (${shortHash})` : 'local files'
+    const label = base.shortHash || 'local files'
     await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Notification, title: `Exporting HTML from ${label}...`, cancellable: false },
       async () => {
         result = exportHtmlCore({
-          inputPaths,
-          outputPath: saveUri.fsPath,
+          inputPaths: uris.map(u => u.fsPath),
+          outputPath: o.outputPath,
           specRoot: sectionSpecRoot || specRoot,
           repoRoot,
-          baseCommit: commitInput || 'local',
-          compareCommit: isDiff ? (compareCommit || 'local') : null,
+          baseCommit: base.commitInput || 'local',
+          compareCommit: isDiff ? (compare.commitInput || 'local') : null,
           css: config.loadCss(extensionDir),
           mermaidConfig: config.loadMermaidConfig(),
           mscgenConfig: config.loadMscgenConfig ? config.loadMscgenConfig() : null,
           frontPageData,
           crCoverPageData,
           insertOmitted: !config.isSpecRootSelection(uris),
-          omitUnchangedSections: onlyChanged,
+          omitUnchangedSections: isDiff && !!o.onlyChanged,
         })
       }
     )
 
-    if (onlyChanged && result.keptSections === 0) {
+    if (isDiff && o.onlyChanged && result.keptSections === 0) {
       vscode.window.showWarningMessage('SpecPress: The selected versions do not differ in the selected sections — the HTML diff contains no changes.')
     }
 
-    const exportLabel = isDiff
-      ? `HTML diff (${shortHash || 'local'} vs ${compareShortHash || 'local'})`
-      : 'HTML'
+    const exportLabel = isDiff ? `HTML diff (${base.label} vs ${compare.label})` : 'HTML'
     showExportNotification(
-      formatExportMessage(exportLabel, result.fileCount, result.imageCount,
-        shortHash ? `hash: ${shortHash}` : undefined),
-      path.dirname(saveUri.fsPath)
+      formatExportMessage(exportLabel, result.fileCount, result.imageCount, base.shortHash ? `hash: ${base.shortHash}` : undefined),
+      path.dirname(o.outputPath)
     )
+    return true
   } catch (e) {
     vscode.window.showErrorMessage(`HTML export failed: ${e.message}`)
+    return false
   }
 }
 
-module.exports = { exportHtml }
+module.exports = { runHtmlExport }

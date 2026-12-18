@@ -116,6 +116,10 @@
         "title": "SpecPress: Preview Selected"
       },
       {
+        "command": "specpress.export",
+        "title": "SpecPress: Export"
+      },
+      {
         "command": "specpress.exportSelectedAsDocx",
         "title": "SpecPress: Export as DOCX"
       },
@@ -350,12 +354,8 @@
           "group": "specpress@2"
         },
         {
-          "command": "specpress.exportSelectedAsDocx",
+          "command": "specpress.export",
           "group": "specpress@3"
-        },
-        {
-          "command": "specpress.exportSelectedAsHtml",
-          "group": "specpress@4"
         },
         {
           "command": "specpress.openJsonTableEditor",

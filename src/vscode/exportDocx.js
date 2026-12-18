@@ -2,70 +2,83 @@ const vscode = require('vscode')
 const fs = require('fs')
 const path = require('path')
 const { getRepoRoot, createCommitResolver, cleanupDiagramCache, collectFiles, concatenateFiles, formatExportMessage, Md2Docx, ensureMermaidBundle, mergeDocxVersions, detectBackends, omitUnchangedSections, loadCRCoverPageData } = require('../../lib')
-const { pickVersions, pickDiffSectionScope, collectFilesFromUris, collectFilesFromCommitUris, insertOmittedMarkers, makeMermaidRenderer, formatExportTimestamp, showExportNotification, generateCRFilename, warnIfMscgenMissing } = require('./helpers')
-const { selectCoverPage } = require('./coverPageSelector')
+const { collectFilesFromUris, collectFilesFromCommitUris, insertOmittedMarkers, makeMermaidRenderer, formatExportTimestamp, showExportNotification, warnIfMscgenMissing, resolveGitRef } = require('./helpers')
+const { resolveCoverPage } = require('./coverPageSelector')
 const { confirmLinksBeforeExport } = require('./linkCheck')
 
 const DEBUG_MODE = false
 
+/** True for a CR meta data file (history/CRxxxx.json). */
+function isCRJsonPath(p) {
+  return path.basename(path.dirname(p)).toLowerCase() === 'history' && /^CR[x\d]{4}\.json$/i.test(path.basename(p))
+}
+
+/** Repository root of the selection, or null without git. */
+function repoRootOf(uris) {
+  try {
+    const p = uris[0].fsPath
+    return getRepoRoot(fs.statSync(p).isDirectory() ? p : path.dirname(p))
+  } catch (e) {
+    return null
+  }
+}
+
 /**
- * Handles the DOCX export command.
- * For a single version: normal DOCX export.
- * For 2-5 versions: DOCX diff with tracked changes (requires Word or LibreOffice).
+ * Version objects for the export workers from the form's versions ({ref, author}).
+ * ref '' = local files. Returns null (with an error message) for an unknown reference.
+ */
+function toVersions(repoRoot, formVersions) {
+  const out = []
+  for (const v of formVersions) {
+    if (!v.ref) { out.push({ commitInput: null, shortHash: null, label: 'local', authorName: v.author || null }); continue }
+    const r = repoRoot ? resolveGitRef(repoRoot, v.ref) : null
+    if (!r) {
+      vscode.window.showErrorMessage(`SpecPress: Unknown version "${v.ref}".`)
+      return null
+    }
+    out.push({ commitInput: r.ref, shortHash: r.shortHash, label: r.shortHash, authorName: v.author || null })
+  }
+  return out
+}
+
+/**
+ * DOCX export with the settings of the export form (side bar).
+ * One version: normal DOCX export. Several versions: DOCX DIFF with tracked changes
+ * (Word: up to 5 versions, LibreOffice: 2).
  *
  * @param {import('./stateManager').StateManager} state
  * @param {import('./configLoader').ConfigLoader} config
  * @param {import('vscode').ExtensionContext} context
- * @param {vscode.Uri} [uri]
- * @param {vscode.Uri[]} [allUris]
+ * @param {object} o
+ * @param {vscode.Uri[]} o.uris - Files/folders to export.
+ * @param {{ref: string, author?: string}[]} o.versions - First = exported version / base of the DIFF.
+ * @param {'none'|'standard'|'cr'} o.coverPage
+ * @param {boolean} o.onlyChanged - DIFF: only the changed sections.
+ * @param {string} o.outputPath
+ * @returns {Promise<boolean>} true if a file was written.
  */
-async function exportDocx(state, config, context, uri, allUris) {
-  let uris = allUris || (uri ? [uri] : await vscode.window.showOpenDialog({
-    canSelectMany: true,
-    canSelectFiles: true,
-    canSelectFolders: true,
-    filters: { 'Markdown': ['md', 'markdown', 'asn'] }
-  }))
-  if (!uris) return
-
-  // If a single CR JSON file is selected, export just the CR cover page as DOCX
-  if (uris.length === 1) {
-    const selected = uris[0].fsPath
-    const basename = path.basename(selected)
-    const dir = path.basename(path.dirname(selected))
-    if (dir.toLowerCase() === 'history' && /^CR[x\d]{4}\.json$/i.test(basename)) {
-      await exportCRCoverOnly(state, config, context, selected)
-      return
-    }
+async function runDocxExport(state, config, context, o) {
+  const uris = o.uris
+  // A single CR JSON file: export just its cover page
+  if (uris.length === 1 && isCRJsonPath(uris[0].fsPath)) {
+    return exportCRCoverOnly(config, uris[0].fsPath, o.outputPath)
   }
 
-  let repoRoot
-  try {
-    repoRoot = getRepoRoot(fs.statSync(uris[0].fsPath).isDirectory() ? uris[0].fsPath : path.dirname(uris[0].fsPath))
-  } catch (e) {
-    repoRoot = null
-  }
-
-  // Determine max versions based on available merge backend
-  const backends = repoRoot ? detectBackends() : null
-  const maxVersions = !backends ? 1
-    : backends.word ? 5
-    : backends.libreoffice ? 2
-    : 1
-
-  // Pick versions with author names interleaved
-  const versions = repoRoot
-    ? await pickVersions(repoRoot, 'Select version for DOCX export', 'Add version for DOCX diff (or choose None to export single version)', maxVersions, true)
-    : [{ commitInput: null, shortHash: null, label: 'local', authorName: null }]
-  if (versions === null) return
-
+  const repoRoot = repoRootOf(uris)
+  const versions = toVersions(repoRoot, o.versions.length ? o.versions : [{ ref: '' }])
+  if (!versions) return false
   const isDiff = versions.length > 1
 
-  // For diff: check backend availability
   if (isDiff) {
-    if (!backends || (!backends.word && !backends.libreoffice)) {
-      vscode.window.showErrorMessage('No merge backend available. Install Microsoft Word (Windows) or LibreOffice.')
-      return
+    const backends = detectBackends()
+    const max = backends.word ? 5 : backends.libreoffice ? 2 : 1
+    if (max === 1) {
+      vscode.window.showErrorMessage('No merge backend available for a DOCX DIFF. Install Microsoft Word (Windows) or LibreOffice.')
+      return false
+    }
+    if (versions.length > max) {
+      vscode.window.showErrorMessage(`SpecPress: LibreOffice compares only 2 versions (Microsoft Word: up to 5).`)
+      return false
     }
   }
 
@@ -74,65 +87,27 @@ async function exportDocx(state, config, context, uri, allUris) {
     : collectFilesFromUris(uris)
   if (firstFiles.length === 0) {
     vscode.window.showErrorMessage('No markdown or ASN.1 files found in selection')
-    return
+    return false
   }
 
   const specRoot = config.getSpecRootForFile(firstFiles[0])
+  const cover = await resolveCoverPage(config, specRoot || config.findSpecRootFor(firstFiles[0]), o.coverPage)
+  if (!cover) return false
+  const { frontPageData, crCoverPageData } = cover
 
-  // Cover page selection (before save dialog)
-  const coverPageChoice = await selectCoverPage(config, specRoot)
-  if (!coverPageChoice) return
-
-  const frontPageData = coverPageChoice.type === 'standard' ? coverPageChoice.frontPage : null
-  const crCoverPageData = coverPageChoice.type === 'cr' ? coverPageChoice.crData : null
-
-  // For a diff export, ask which sections to include before the save dialog so all
-  // questions are grouped together up front. Omitted-section placeholders are always
-  // inserted, except when the entire specification is exported.
+  // Omitted-section placeholders are inserted unless the entire specification is exported
   const withMarkers = !config.isSpecRootSelection(uris)
-  let onlyChanged = false
-  if (isDiff) {
-    const scope = await pickDiffSectionScope()
-    if (scope === null) return
-    onlyChanged = scope
-  }
 
   // Missing linked files (images, JsonTables, ...) would make the export incomplete
   const checkVersions = versions.map(v => ({ commit: v.commitInput || null, label: v.label }))
-  if (!await confirmLinksBeforeExport({ config, uris, repoRoot, versions: checkVersions })) return
-
-  // Build default filename
-  const ts = formatExportTimestamp()
-  let defaultName
-  if (isDiff) {
-    const crFilename = crCoverPageData ? generateCRFilename(crCoverPageData) : null
-    defaultName = crFilename || `${ts} DIFF_${versions.map(v => v.label).join('_')}.docx`
-  } else {
-    const { shortHash, commitInput } = versions[0]
-    defaultName = shortHash ? `${ts} Export_${shortHash}.docx` : `${ts} Export.docx`
-  }
-
-  const saveUri = await vscode.window.showSaveDialog({
-    filters: { 'Word Document': ['docx'] },
-    defaultUri: vscode.Uri.file(path.join(config.getExportFolder(state.lastExportFolder), defaultName))
-  })
-  if (!saveUri) return
-  state.lastExportFolder = path.dirname(saveUri.fsPath)
-
-  let outputPath = saveUri.fsPath
-  if (!isDiff && versions[0].shortHash) {
-    const parsed = path.parse(outputPath)
-    if (!parsed.name.includes(versions[0].shortHash)) {
-      outputPath = path.join(parsed.dir, `${parsed.name}_${versions[0].shortHash}${parsed.ext}`)
-    }
-  }
+  if (!await confirmLinksBeforeExport({ config, uris, repoRoot, versions: checkVersions })) return false
 
   if (isDiff) {
-    await _exportDiff(state, config, context, uris, versions, repoRoot, specRoot, crCoverPageData, outputPath, withMarkers, onlyChanged)
-  } else {
-    await _exportSingle(state, config, context, uris, versions[0], repoRoot, specRoot, firstFiles, frontPageData, crCoverPageData, outputPath)
+    return _exportDiff(state, config, context, uris, versions, repoRoot, specRoot, crCoverPageData, o.outputPath, withMarkers, !!o.onlyChanged)
   }
+  return _exportSingle(state, config, context, uris, versions[0], repoRoot, specRoot, firstFiles, frontPageData, crCoverPageData, o.outputPath)
 }
+
 
 async function _exportSingle(state, config, context, uris, version, repoRoot, specRoot, files, frontPageData, crCoverPageData, outputPath) {
   const { commitInput, shortHash, label } = version
@@ -171,8 +146,10 @@ async function _exportSingle(state, config, context, uris, version, repoRoot, sp
       }
     )
     showExportNotification(formatExportMessage('DOCX', files.length, imageCount, version.shortHash ? `hash: ${version.shortHash}` : undefined), path.dirname(outputPath), outputPath)
+    return true
   } catch (e) {
     vscode.window.showErrorMessage(`DOCX export failed: ${e.message}`)
+    return false
   }
 }
 
@@ -272,49 +249,44 @@ async function _exportDiff(state, config, context, uris, versions, repoRoot, spe
 
     if (nothingChanged) {
       vscode.window.showWarningMessage('SpecPress: The selected versions do not differ in the selected sections — no DOCX comparison was created.')
-      return
+      return false
     }
     const versionSummary = versions.map((v, i) => `v${i + 1}: ${v.label}`).join(', ')
     showExportNotification(`DOCX comparison completed: ${versionSummary}`, path.dirname(outputPath), outputPath)
+    return true
   } catch (e) {
     vscode.window.showErrorMessage(`DOCX comparison failed: ${e.message}`)
+    return false
   }
 }
 
 /**
  * Exports a standalone DOCX containing only the rendered CR cover page.
  */
-async function exportCRCoverOnly(state, config, context, crFilePath) {
+async function exportCRCoverOnly(config, crFilePath, outputPath) {
   const tdocPattern = config.getTdocPattern()
   const crResult = loadCRCoverPageData(crFilePath, tdocPattern ? { tdocPattern } : {})
   if (!crResult.valid) {
     const action = await vscode.window.showErrorMessage(
       `CR cover page validation failed:\n${crResult.errors.join('\n')}`, 'Open CR File')
     if (action === 'Open CR File') await vscode.window.showTextDocument(vscode.Uri.file(crFilePath))
-    return
+    return false
   }
-
-  const ts = formatExportTimestamp()
-  const defaultName = `${ts} CR Cover Page.docx`
-  const saveUri = await vscode.window.showSaveDialog({
-    filters: { 'Word Document': ['docx'] },
-    defaultUri: vscode.Uri.file(path.join(config.getExportFolder(state.lastExportFolder), defaultName))
-  })
-  if (!saveUri) return
-  state.lastExportFolder = path.dirname(saveUri.fsPath)
 
   try {
     await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Notification, title: 'Exporting CR cover page DOCX...', cancellable: false },
       async () => {
         const { exportCRCoverPageDocx } = require('../../lib')
-        await exportCRCoverPageDocx(crFilePath, saveUri.fsPath)
+        await exportCRCoverPageDocx(crFilePath, outputPath)
       }
     )
-    showExportNotification('CR cover page exported to DOCX.', path.dirname(saveUri.fsPath), saveUri.fsPath)
+    showExportNotification('CR cover page exported to DOCX.', path.dirname(outputPath), outputPath)
+    return true
   } catch (e) {
     vscode.window.showErrorMessage(`CR cover page DOCX export failed: ${e.message}`)
+    return false
   }
 }
 
-module.exports = { exportDocx }
+module.exports = { runDocxExport, isCRJsonPath, repoRootOf, toVersions }

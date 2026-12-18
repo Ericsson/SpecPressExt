@@ -53,6 +53,21 @@ class PreviewViewProvider {
     if (this.view && this.panel) this.view.webview.postMessage({ type: 'spOutline', outline: next })
   }
 
+  /**
+   * Sends a message of the export form (exportForm.js) to the view, also while it shows
+   * the start page. Form data is kept, so a reload of the preview renders the form at once.
+   */
+  postExport(message) {
+    if (message.type === 'spExportData' || message.type === 'spExportShow') this._exportData = message.data
+    if (message.type === 'spExportShow') this._exportExpanded = true
+    if (this.view) this.view.webview.postMessage(message)
+  }
+
+  /** Sends a message to the view (preview page or start page). */
+  postToView(message) {
+    if (this.view) this.view.webview.postMessage(message)
+  }
+
   resolveWebviewView(view) {
     this.view = view
     view.webview.options = this._options
@@ -172,6 +187,14 @@ class PreviewViewProvider {
       vscode.workspace.getConfiguration('specpress').update('followDiffEditor', !!message.value, vscode.ConfigurationTarget.Global)
       return
     }
+    if (typeof message.type === 'string' && message.type.startsWith('spExport')) {
+      if (this.hooks.onExportMessage) Promise.resolve(this.hooks.onExportMessage(message)).catch(e => console.error('[SpecPress] export form:', e))
+      return
+    }
+    if (typeof message.type === 'string' && message.type.startsWith('spRel')) {
+      if (this.hooks.onReleaseMessage) Promise.resolve(this.hooks.onReleaseMessage(message)).catch(e => console.error('[SpecPress] release section:', e))
+      return
+    }
     if (this._handler) this._handler(message)
   }
 
@@ -185,26 +208,36 @@ class PreviewViewProvider {
       : `<p>This workspace has no SpecPress specification root.</p>
          <p>Set <code>specpress.specificationRootPath</code> in the workspace settings to use the preview.</p>`
     this.view.webview.options = { enableScripts: true, localResourceRoots: [] }
+    const exportData = JSON.stringify(this._exportData || null).replace(/</g, '\\u003c')
+    const exportPart = configured ? `<div class="sp-start-export">${sectionsHtml()}</div>` : ''
     this.view.webview.html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><style>
       body { font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); padding: 12px; }
       button { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border: none; padding: 6px 14px; cursor: pointer; }
       button:hover { background: var(--vscode-button-hoverBackground); }
       code { font-family: var(--vscode-editor-font-family); }
-    </style></head><body>${body}
+      .sp-start-export { margin-top: 18px; padding-top: 8px; border-top: 1px solid var(--vscode-sideBarSectionHeader-border, #ccc); font-size: 12px; }
+      ${SECTIONS_CSS}
+      ${EXPORT_CSS}
+      ${RELEASE_CSS}
+    </style></head><body>${body}${exportPart}
     <script>
-      const vscode = acquireVsCodeApi();
+      const vscode = window.__spVscode || (window.__spVscode = acquireVsCodeApi());
       const b = document.getElementById('enable');
       if (b) b.addEventListener('click', () => vscode.postMessage({ type: 'spEnablePreview' }));
-    </script></body></html>`
+      window.__spExportInitial = ${exportData};
+      window.__spExportStandalone = true;
+    </script>${configured ? `<script>${SECTIONS_SCRIPT}\n${EXPORT_SCRIPT}\n${RELEASE_SCRIPT}</script>` : ''}</body></html>`
   }
 
   /** Adds the fixed header to a preview HTML document. */
   _decorate(html) {
     const state = JSON.stringify(this._headerState()).replace(/</g, '\\u003c')
     const outline = JSON.stringify(this._outline).replace(/</g, '\\u003c')
-    const style = `<style>${HEADER_CSS}${OUTLINE_CSS}</style>`
-    const header = HEADER_HTML + OUTLINE_HTML
-    const script = `<script>window.__spHeaderInitial = ${state};\nwindow.__spOutlineInitial = ${outline};\n${HEADER_SCRIPT}\n${OUTLINE_SCRIPT}</script>`
+    const exportData = JSON.stringify(this._exportData || null).replace(/</g, '\\u003c')
+    const style = `<style>${HEADER_CSS}${OUTLINE_CSS}${SECTIONS_CSS}${EXPORT_CSS}${RELEASE_CSS}</style>`
+    const header = HEADER_HTML.replace('<!--SP-EXPORT-->', sectionsHtml()) + OUTLINE_HTML
+    const script = `<script>window.__spHeaderInitial = ${state};\nwindow.__spOutlineInitial = ${outline};\nwindow.__spExportInitial = ${exportData};\nwindow.__spExportExpand = ${this._exportExpanded ? 'true' : 'false'};\n${HEADER_SCRIPT}\n${OUTLINE_SCRIPT}\n${SECTIONS_SCRIPT}\n${EXPORT_SCRIPT}\n${RELEASE_SCRIPT}</script>`
+    this._exportExpanded = false
     let out = /<\/head>/i.test(html) ? html.replace(/<\/head>/i, style + '</head>') : style + html
     out = /<body[^>]*>/i.test(out) ? out.replace(/<body[^>]*>/i, m => m + header) : header + out
     out = /<\/body>/i.test(out) ? out.replace(/<\/body>(?![\s\S]*<\/body>)/i, script + '</body>') : out + script
@@ -219,7 +252,7 @@ function escapeHtml(s) {
 const HEADER_CSS = `
 #sp-header { position: fixed; top: 0; left: 0; right: 0; z-index: 10000;
   background: var(--vscode-sideBar-background, #f3f3f3); color: var(--vscode-sideBar-foreground, #333);
-  border-bottom: 1px solid var(--vscode-sideBarSectionHeader-border, #ccc);
+  border: 1px solid var(--vscode-button-background, #0078d4); border-radius: 3px;
   font-family: var(--vscode-font-family, sans-serif); font-size: 12px; }
 #sp-header .sp-row { display: flex; align-items: center; gap: 4px; padding: 3px 6px; }
 #sp-header .sp-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -228,7 +261,8 @@ const HEADER_CSS = `
 #sp-header button:hover:not(:disabled) { background: var(--vscode-toolbar-hoverBackground, rgba(0,0,0,.08)); }
 #sp-header button:disabled { opacity: .4; cursor: default; }
 #sp-header button.sp-on { border-color: var(--vscode-focusBorder, #0078d4); }
-#sp-header .sp-more { display: none; padding: 4px 8px 6px; border-top: 1px solid var(--vscode-sideBarSectionHeader-border, #ddd); }
+#sp-header .sp-more { display: none; padding: 4px 8px 6px; border-top: 1px solid var(--vscode-sideBarSectionHeader-border, #ddd);
+  max-height: 70vh; overflow: auto; }
 #sp-header.sp-expanded .sp-more { display: block; }
 #sp-header label { cursor: pointer; }
 /* Bar over the preview element of the editor's cursor line (scrollSync.js), while the editor
@@ -252,6 +286,7 @@ const HEADER_HTML = `<div id="sp-header">
   </div>
   <div class="sp-more">
     <label><input type="checkbox" id="sp-follow"> Follow git diffs (preview shows the versions of an open git diff)</label>
+    <!--SP-EXPORT-->
   </div>
 </div>`
 
@@ -268,6 +303,16 @@ const HEADER_SCRIPT = `
     if (window.__spOutlineLayout) window.__spOutlineLayout();
   };
   let state = window.__spHeaderInitial || {};
+  // The unfolded options area (export form) stays open across reloads (live update while typing)
+  function saveExpanded() {
+    if (!api.getState) return;
+    const st = api.getState() || {};
+    st.headerExpanded = header.classList.contains('sp-expanded');
+    api.setState(st);
+  }
+  if (((api.getState && api.getState()) || {}).headerExpanded || window.__spExportExpand) header.classList.add('sp-expanded');
+  if (window.__spExportExpand) saveExpanded();
+  window.__spExpandHeader = () => { header.classList.add('sp-expanded'); saveExpanded(); pad(); };
   function render() {
     $('sp-title').textContent = state.title || '';
     $('sp-title').title = state.title || '';
@@ -288,7 +333,13 @@ const HEADER_SCRIPT = `
   $('sp-multi').addEventListener('click', () => cmd('specpress.chooseMultiPreview'));
   $('sp-live').addEventListener('click', () => api.postMessage({ type: 'spLive' }));
   $('sp-close').addEventListener('click', () => api.postMessage({ type: 'spClosePreview' }));
-  $('sp-expand').addEventListener('click', () => { header.classList.toggle('sp-expanded'); pad(); });
+  $('sp-expand').addEventListener('click', () => {
+    header.classList.toggle('sp-expanded');
+    saveExpanded();
+    pad();
+    // Opening the options: fresh version list (tags, branches, commits) for the export form
+    if (header.classList.contains('sp-expanded')) api.postMessage({ type: 'spExportInit', refresh: true });
+  });
   $('sp-follow').addEventListener('change', (e) => api.postMessage({ type: 'spSetFollowDiff', value: e.target.checked }));
   window.addEventListener('message', (e) => {
     if (e.data && e.data.type === 'spHeader') { state = e.data.state || {}; render(); }
@@ -543,6 +594,441 @@ const OUTLINE_SCRIPT = `
     api.postMessage({ type: 'spOutlineOpen', open: true }); // after a reload: make sure the extension sends the outline
     setTimeout(() => markCurrent(true), 300);
   }
+})();
+`
+
+// ── Export form (in the header's options area "⋯", and on the start page) ─────────────
+// Extension side: exportForm.js. All options side by side; the settings are kept per
+// workspace by the extension (spExportChange) and survive reloads of the preview.
+
+const EXPORT_CSS = `
+#sp-export { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--vscode-sideBarSectionHeader-border, #ddd); }
+#sp-export .sp-ex-title { font-weight: 600; margin-bottom: 4px; }
+#sp-export .sp-ex-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+#sp-export .sp-ex-lbl { flex: 0 0 82px; opacity: .85; }
+#sp-export .sp-ex-hint { opacity: .75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+#sp-export button { background: transparent; color: inherit; border: 1px solid var(--vscode-input-border, #bbb); border-radius: 3px;
+  padding: 1px 7px; cursor: pointer; font: inherit; }
+#sp-export button:hover:not(:disabled) { background: var(--vscode-toolbar-hoverBackground, rgba(0,0,0,.08)); }
+#sp-export button:disabled { opacity: .4; cursor: default; }
+#sp-export button.sp-on { background: var(--vscode-button-background, #0078d4); color: var(--vscode-button-foreground, #fff); border-color: transparent; }
+#sp-export button.sp-ex-go { background: var(--vscode-button-background, #0078d4); color: var(--vscode-button-foreground, #fff); border-color: transparent; padding: 3px 14px; }
+#sp-export input[type=text], #sp-export select { background: var(--vscode-input-background, #fff); color: var(--vscode-input-foreground, #333);
+  border: 1px solid var(--vscode-input-border, #bbb); border-radius: 2px; padding: 2px 4px; font: inherit; min-width: 0; }
+#sp-export .sp-ex-ver { display: flex; align-items: center; gap: 4px; margin: 3px 0; flex-wrap: wrap; }
+#sp-export .sp-ex-ver .sp-ex-lbl { flex-basis: 82px; }
+#sp-export .sp-ex-combo { position: relative; flex: 1 1 150px; min-width: 120px; }
+#sp-export .sp-ex-combo input { width: 100%; box-sizing: border-box; }
+#sp-export .sp-ex-author { flex: 0 1 110px; width: 110px; }
+#sp-export .sp-ex-dd { position: absolute; left: 0; right: 0; top: 100%; z-index: 20000; max-height: min(65vh, 460px); overflow: auto; display: none;
+  background: var(--vscode-dropdown-background, #fff); color: var(--vscode-dropdown-foreground, #333);
+  border: 1px solid var(--vscode-dropdown-border, #bbb); box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+#sp-export .sp-ex-dd.sp-open { display: block; }
+#sp-export .sp-ex-opt { padding: 2px 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#sp-export .sp-ex-opt:hover, #sp-export .sp-ex-opt.sp-active { background: var(--vscode-list-hoverBackground, rgba(0,0,0,.08)); }
+#sp-export .sp-ex-badge { display: inline-block; font-size: 10px; padding: 0 4px; margin-right: 5px; border-radius: 3px;
+  background: var(--vscode-badge-background, #ddd); color: var(--vscode-badge-foreground, #333); }
+#sp-export .sp-ex-badge.sp-tag { background: #c68400; color: #fff; }
+#sp-export .sp-ex-sub { opacity: .7; margin-left: 6px; }
+#sp-export .sp-ex-opt.sp-ex-untagged { padding-left: 26px; opacity: .9; }
+#sp-export .sp-ex-opt.sp-ex-back { font-weight: 600; border-bottom: 1px solid var(--vscode-dropdown-border, #ccc); position: sticky; top: 0;
+  background: var(--vscode-dropdown-background, #fff); }
+#sp-export .sp-ex-tagname { font-weight: 600; margin-right: 6px; }
+#sp-export .sp-ex-hash { font-family: var(--vscode-editor-font-family, monospace); }
+#sp-export .sp-ex-more { float: right; opacity: .6; }
+#sp-export .sp-ex-folderin { flex: 1 1 150px; }
+#sp-export .sp-ex-name { flex: 1 1 150px; }
+#sp-export .sp-ex-status { opacity: .8; }
+`
+
+const EXPORT_HTML = `<div id="sp-export"><div class="sp-ex-body">Loading...</div></div>`
+
+// ── Foldable sections of the options area ("⋯") ────────────────────────────────────
+const SECTIONS_CSS = `
+.sp-sec { margin-top: 6px; border-top: 1px solid var(--vscode-sideBarSectionHeader-border, #ddd); padding-top: 4px; }
+.sp-sec-head { cursor: pointer; font-weight: 600; user-select: none; padding: 2px 0; }
+.sp-sec-head::before { content: '\\25B8'; display: inline-block; width: 14px; opacity: .75; }
+.sp-sec.sp-open > .sp-sec-head::before { content: '\\25BE'; }
+.sp-sec-body { display: none; padding: 2px 0 4px 14px; }
+.sp-sec.sp-open > .sp-sec-body { display: block; }
+#sp-export { margin-top: 0; padding-top: 0; border-top: none; }
+`
+
+const SECTIONS_SCRIPT = `
+(function () {
+  const api = window.__spVscode || (window.__spVscode = acquireVsCodeApi());
+  const secs = Array.from(document.querySelectorAll('.sp-sec'));
+  const saved = ((api.getState && api.getState()) || {}).sections || {};
+  const save = () => {
+    if (!api.getState) return;
+    const st = api.getState() || {};
+    st.sections = {};
+    secs.forEach(s => { st.sections[s.dataset.sec] = s.classList.contains('sp-open'); });
+    api.setState(st);
+  };
+  const opened = (name) => {
+    if (name === 'rel') api.postMessage({ type: 'spRelInit' });
+    if (name === 'export') api.postMessage({ type: 'spExportInit', refresh: true });
+  };
+  secs.forEach(s => {
+    if (saved[s.dataset.sec]) s.classList.add('sp-open');
+    s.querySelector('.sp-sec-head').addEventListener('click', () => {
+      s.classList.toggle('sp-open');
+      save();
+      if (s.classList.contains('sp-open')) opened(s.dataset.sec);
+    });
+  });
+  window.__spOpenSection = (name) => {
+    const s = secs.find(x => x.dataset.sec === name);
+    if (s && !s.classList.contains('sp-open')) { s.classList.add('sp-open'); save(); }
+  };
+  window.__spSectionOpen = (name) => { const s = secs.find(x => x.dataset.sec === name); return !!(s && s.classList.contains('sp-open')); };
+})();
+`
+
+const sectionsHtml = () => `
+<div class="sp-sec" data-sec="rel"><div class="sp-sec-head" title="Switch the working copy to a release or to a CR branch">Release, Version, CR</div>
+  <div class="sp-sec-body"><div id="sp-release">Loading...</div></div></div>
+<div class="sp-sec" data-sec="export"><div class="sp-sec-head" title="Export to DOCX or HTML">Export</div>
+  <div class="sp-sec-body">${EXPORT_HTML}</div></div>`
+
+// ── "Release, Version, CR" section (extension side: releaseForm.js) ──────────────────
+const RELEASE_CSS = `
+#sp-release .sp-rel-cur { margin: 2px 0 6px; line-height: 1.5; }
+#sp-release .sp-rel-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+#sp-release button { background: transparent; color: inherit; border: 1px solid var(--vscode-input-border, #bbb); border-radius: 3px;
+  padding: 1px 7px; cursor: pointer; font: inherit; }
+#sp-release button:hover:not(:disabled) { background: var(--vscode-toolbar-hoverBackground, rgba(0,0,0,.08)); }
+#sp-release button:disabled { opacity: .4; cursor: default; }
+#sp-release button.sp-on { background: var(--vscode-button-background, #0078d4); color: var(--vscode-button-foreground, #fff); border-color: transparent; }
+#sp-release button.sp-rel-go { background: var(--vscode-button-background, #0078d4); color: var(--vscode-button-foreground, #fff); border-color: transparent; padding: 2px 12px; }
+#sp-release .sp-rel-here { font-size: 10px; margin-left: 3px; opacity: .8; }
+#sp-release .sp-rel-hint { opacity: .75; }
+#sp-release .sp-rel-warn { color: var(--vscode-editorWarning-foreground, #b8860b); }
+#sp-release .sp-rel-crcheck { margin: 0 0 6px; line-height: 1.4; }
+#sp-release input[type=text] { background: var(--vscode-input-background, #fff); color: var(--vscode-input-foreground, #333);
+  border: 1px solid var(--vscode-input-border, #bbb); border-radius: 2px; padding: 2px 4px; font: inherit; flex: 1 1 140px; min-width: 0; }
+#sp-release .sp-rel-list { max-height: min(45vh, 360px); overflow: auto; border: 1px solid var(--vscode-dropdown-border, #ccc); margin: 4px 0; }
+#sp-release .sp-rel-item { padding: 2px 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#sp-release .sp-rel-item:hover { background: var(--vscode-list-hoverBackground, rgba(0,0,0,.08)); }
+#sp-release .sp-rel-item.sp-sel { background: var(--vscode-list-activeSelectionBackground, #0078d4); color: var(--vscode-list-activeSelectionForeground, #fff); }
+#sp-release .sp-rel-date { opacity: .7; margin-left: 8px; font-size: 11px; }
+#sp-release .sp-rel-tgt { opacity: .7; margin-left: 6px; font-size: 11px; }
+`
+
+const RELEASE_SCRIPT = `
+(function () {
+  const api = window.__spVscode || (window.__spVscode = acquireVsCodeApi());
+  const box = document.getElementById('sp-release');
+  if (!box) return;
+  const ui = Object.assign({ release: null, crs: false, all: false, filter: '', cr: null }, ((api.getState && api.getState()) || {}).release || {});
+  let r = null;      // data from releaseForm.js
+  let status = '';
+  const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const save = () => { if (!api.getState) return; const st = api.getState() || {}; st.release = ui; api.setState(st); };
+  const day = (unix) => { if (!unix) return ''; const d = new Date(unix * 1000); const p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
+
+  function crList() {
+    const f = ui.filter.toLowerCase();
+    return (r.crs || []).filter(c => (ui.all || !ui.release || r.targets[c.name] === ui.release || r.targets[c.name] === undefined)
+      && (!f || c.name.toLowerCase().includes(f)));
+  }
+
+  function renderList() {
+    const list = box.querySelector('.sp-rel-list');
+    if (!list) return;
+    const items = crList();
+    list.innerHTML = items.map(c => {
+      const t = r.targets[c.name];
+      const tgt = t === undefined ? '' : t ? 'target ' + t : 'target unknown';
+      const where = c.local ? '' : ' (only on ' + esc(r.remote || 'remote') + ')';
+      return \`<div class="sp-rel-item \${c.name === ui.cr ? 'sp-sel' : ''}" data-name="\${esc(c.name)}" title="\${esc(c.name + '  ' + tgt + where)}">\${esc(c.name)}\${c.name === r.current ? '<span class="sp-rel-here">(working copy)</span>' : ''}<span class="sp-rel-date">\${day(c.date)}</span><span class="sp-rel-tgt">\${esc(tgt)}\${where}</span></div>\`;
+    }).join('') || '<div class="sp-rel-item" style="opacity:.7">no CR branch found</div>';
+    list.querySelectorAll('.sp-rel-item[data-name]').forEach(el => el.addEventListener('click', () => { ui.cr = el.dataset.name; save(); render(); }));
+    const go = box.querySelector('.sp-rel-crgo');
+    if (go) { go.disabled = !ui.cr || (r && r.busy); go.textContent = ui.cr ? 'Switch to ' + ui.cr : 'Switch to ...'; }
+  }
+
+  function render() {
+    if (!r) { box.textContent = 'Loading...'; return; }
+    if (!r.hasGit) { box.innerHTML = '<span class="sp-rel-hint">This workspace is not a git repository.</span>'; return; }
+    if (r.error) { box.innerHTML = '<span class="sp-rel-warn">' + esc(r.error) + '</span>'; return; }
+    const prot = r.protected || [];
+    if (ui.release && !prot.some(p => p.name === ui.release)) ui.release = null;
+    const changes = r.changes ? \`<span class="sp-rel-warn">\${r.changes} uncommitted change(s)</span>\` : '<span class="sp-rel-hint">no uncommitted changes</span>';
+    const cr = r.crCheck;
+    const crLine = !cr ? '' : cr.problems && cr.problems.length
+      ? '<div class="sp-rel-crcheck sp-rel-warn">\\u26A0 ' + cr.problems.map(esc).join('<br>\\u26A0 ') + '</div>'
+      : (cr.latest ? \`<div class="sp-rel-crcheck sp-rel-hint">\${esc(cr.file.split('/').pop())}: "Current version" \${esc(cr.current)} is the latest version on \${esc(cr.target)} \\u2713</div>\` : '');
+    box.innerHTML = \`
+      <div class="sp-rel-cur">Working copy: <b>\${esc(r.current || '(no branch)')}</b>\${r.currentTarget ? ' \\u00b7 target <b>' + esc(r.currentTarget) + '</b>' : ''} \\u00b7 \${changes}
+        <button class="sp-rel-refresh" title="Update the lists">&#8635;</button></div>
+      \${crLine}
+      <div class="sp-rel-row">\${prot.map(p => \`<button data-rel="\${esc(p.name)}" class="\${p.name === ui.release ? 'sp-on' : ''}" title="\${esc(p.name)}">\${esc(p.name)}\${p.name === r.current ? '<span class="sp-rel-here">\\u25CF</span>' : ''}</button>\`).join('') || '<span class="sp-rel-hint">no main or Rel-x branch found</span>'}</div>
+      \${ui.release ? \`
+        <div class="sp-rel-row"><button class="sp-rel-go" data-switch="\${esc(ui.release)}" \${r.busy || r.current === ui.release ? 'disabled' : ''}>Switch to \${esc(ui.release)}</button>
+          <span class="sp-rel-hint">\${r.current === ui.release ? 'this is the working copy' : 'fetches and shows its latest version'}</span></div>
+        <div class="sp-rel-row"><button class="sp-rel-crs \${ui.crs ? 'sp-on' : ''}">CRs of \${esc(ui.release)}</button></div>
+        \${ui.crs ? \`
+          <div class="sp-rel-row"><input type="text" class="sp-rel-filter" placeholder="Type to filter the CR branches" value="\${esc(ui.filter)}">
+            <label title="Also CR branches of other releases"><input type="checkbox" class="sp-rel-all" \${ui.all ? 'checked' : ''}> all releases</label></div>
+          <div class="sp-rel-list"></div>
+          <div class="sp-rel-row"><button class="sp-rel-go sp-rel-crgo">Switch to ...</button></div>\` : ''}\` : '<div class="sp-rel-hint">Choose a release (or main) to switch to its latest version or to one of its CRs.</div>'}
+      \${status ? '<div class="sp-rel-hint">' + esc(status) + '</div>' : ''}\`;
+    box.querySelectorAll('[data-rel]').forEach(b => b.addEventListener('click', () => {
+      ui.release = ui.release === b.dataset.rel ? null : b.dataset.rel; ui.cr = null; save(); render();
+    }));
+    box.querySelectorAll('[data-switch]').forEach(b => b.addEventListener('click', () => api.postMessage({ type: 'spRelSwitch', branch: b.dataset.switch })));
+    const crs = box.querySelector('.sp-rel-crs');
+    if (crs) crs.addEventListener('click', () => { ui.crs = !ui.crs; save(); render(); });
+    const filter = box.querySelector('.sp-rel-filter');
+    if (filter) filter.addEventListener('input', () => { ui.filter = filter.value; save(); renderList(); });
+    const all = box.querySelector('.sp-rel-all');
+    if (all) all.addEventListener('change', () => { ui.all = all.checked; save(); renderList(); });
+    const go = box.querySelector('.sp-rel-crgo');
+    if (go) go.addEventListener('click', () => { if (ui.cr) api.postMessage({ type: 'spRelSwitch', branch: ui.cr }); });
+    box.querySelector('.sp-rel-refresh').addEventListener('click', () => { status = ''; api.postMessage({ type: 'spRelRefresh' }); });
+    renderList();
+  }
+
+  window.addEventListener('message', (e) => {
+    const m = e.data || {};
+    if (m.type === 'spRelData') { r = m.data; if (!r.targets) r.targets = {}; render(); }
+    else if (m.type === 'spRelTargets' && r) { Object.assign(r.targets, m.targets || {}); renderList(); }
+    else if (m.type === 'spRelStatus') { status = m.text || ''; if (r) r.busy = !!m.busy; render(); }
+  });
+  render();
+  if (window.__spSectionOpen && window.__spSectionOpen('rel')) api.postMessage({ type: 'spRelInit' });
+})();
+`
+
+const EXPORT_SCRIPT = `
+(function () {
+  const api = window.__spVscode || (window.__spVscode = acquireVsCodeApi());
+  const box = document.getElementById('sp-export');
+  if (!box) return;
+  const body = box.querySelector('.sp-ex-body');
+  let d = window.__spExportInitial || null;   // data from exportForm.js
+  let s = d ? JSON.parse(JSON.stringify(d.settings)) : null;
+  let status = '';
+  const ORD = ['Version', '1st revision', '2nd revision', '3rd revision', '4th revision'];
+  const ddBranch = {};      // per version row: the branch whose versions the list shows (step 2)
+  const versionsOf = {};    // branch name -> versions (from the extension)
+  const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const maxV = () => s.format === 'html' ? d.maxVersions.html : d.maxVersions.docx;
+  let changeTimer = null;
+  const changed = () => {
+    if (changeTimer) clearTimeout(changeTimer);
+    changeTimer = setTimeout(() => api.postMessage({ type: 'spExportChange', settings: s }), 250);
+  };
+
+  function render() {
+    if (!d || !s) { body.textContent = 'Loading...'; return; }
+    while (s.versions.length > Math.max(1, maxV())) s.versions.pop();
+    const vers = s.versions.map((v, i) => \`
+      <div class="sp-ex-ver" data-i="\${i}">
+        <span class="sp-ex-lbl">\${ORD[i] || (i + 'th revision')}</span>
+        <span class="sp-ex-combo"><input type="text" class="sp-ex-vin" value="\${esc(v.label || v.ref || 'Local files')}" title="Type to filter: tags, branches, commits; or paste a hash"><div class="sp-ex-dd"></div></span>
+        \${i > 0 && s.format === 'docx' ? \`<input type="text" class="sp-ex-author" value="\${esc(v.author)}" title="Author of the changes of this revision (tracked changes in Word)"><button class="sp-ex-auto" title="Auto prefill: hash and commit message">A</button>\` : ''}
+        \${i > 0 ? '<button class="sp-ex-del" title="Remove this revision">&#10005;</button>' : ''}
+      </div>\`).join('');
+    const sel = d.selection || { text: '' };
+    const docxNote = s.format === 'docx' && d.maxVersions.docx < 5
+      ? (d.maxVersions.docx === 1 ? 'no Word/LibreOffice: no DIFF' : 'LibreOffice: at most 2 versions') : '';
+    body.innerHTML = \`
+      <div class="sp-ex-row"><span class="sp-ex-lbl">Format</span>
+        <button data-format="docx" class="\${s.format === 'docx' ? 'sp-on' : ''}">DOCX</button>
+        <button data-format="html" class="\${s.format === 'html' ? 'sp-on' : ''}">HTML</button></div>
+      <div class="sp-ex-row"><span class="sp-ex-lbl">Scope</span>
+        <button data-scope="spec" class="\${s.scope === 'spec' ? 'sp-on' : ''}" title="\${esc(d.specLabel)}">Entire specification</button>
+        <button data-scope="selection" class="\${s.scope === 'selection' ? 'sp-on' : ''}">Selected files</button></div>
+      \${s.scope === 'selection' ? \`<div class="sp-ex-row"><span class="sp-ex-lbl"></span><span class="sp-ex-hint" title="\${esc(sel.text)}">\${esc(sel.text)}</span>
+        \${sel.fromExplorer ? '<button class="sp-ex-clearsel" title="Use the file open in the editor instead of the Explorer selection">current file</button>' : ''}</div>\` : ''}
+      <div class="sp-ex-row"><span class="sp-ex-lbl">Cover page</span>
+        <select class="sp-ex-cover">\${d.coverOptions.map(o => \`<option value="\${o.value}" \${o.value === s.coverPage ? 'selected' : ''}>\${esc(o.label)}</option>\`).join('')}</select></div>
+      \${vers}
+      <div class="sp-ex-row"><span class="sp-ex-lbl"></span>
+        <button class="sp-ex-add" \${s.versions.length >= maxV() ? 'disabled' : ''} title="Add a revision (DIFF with tracked changes)">+ revision</button>
+        <span class="sp-ex-hint">\${s.format === 'html' ? 'HTML: at most 2 versions' : esc(docxNote)}</span></div>
+      \${s.versions.length > 1 ? \`<div class="sp-ex-row"><span class="sp-ex-lbl">Sections</span>
+        <button data-only="1" class="\${s.onlyChanged ? 'sp-on' : ''}">Only changed</button>
+        <button data-only="0" class="\${!s.onlyChanged ? 'sp-on' : ''}">All selected</button></div>\` : ''}
+      <div class="sp-ex-row"><span class="sp-ex-lbl">Folder</span>
+        <input type="text" class="sp-ex-folderin" value="\${esc(s.folder || d.folder)}" title="Target folder of the export">
+        <button class="sp-ex-folder" title="Choose the target folder (opens in the folder entered here)">Choose ...</button></div>
+      <div class="sp-ex-row"><span class="sp-ex-lbl">File name</span>
+        <input type="text" class="sp-ex-name" value="\${esc(s.fileNameEdited && s.fileName ? s.fileName : d.suggestedName)}">
+        <button class="sp-ex-rename" title="Back to the proposed name">&#8635;</button></div>
+      <div class="sp-ex-row"><span class="sp-ex-lbl"></span>
+        <button class="sp-ex-go" \${d.running ? 'disabled' : ''}>Export</button>
+        <button class="sp-ex-open" title="Open the export folder in the system's file manager">Open folder</button>
+        <span class="sp-ex-status">\${esc(status)}</span></div>\`;
+    wire();
+  }
+
+  function showDropdown(row, filter) {
+    const i = parseInt(row.dataset.i);
+    const dd = row.querySelector('.sp-ex-dd');
+    const f = (filter || '').toLowerCase();
+    const has = (...parts) => !f || parts.join(' ').toLowerCase().includes(f);
+    const branch = ddBranch[i];
+    let html = '';
+    const actions = [];
+    const opt = (cls, title, inner, action) => {
+      actions.push(action);
+      html += \`<div class="sp-ex-opt \${cls}" data-a="\${actions.length - 1}" title="\${esc(title)}">\${inner}</div>\`;
+    };
+    const pick = (ref, label, br, tag) => {
+      s.versions[i].ref = ref;
+      s.versions[i].label = label;
+      s.versions[i].branch = br || '';
+      // A tagged revision: the tag (e.g. the TDoc number) is the author of its changes
+      if (tag && i > 0) s.versions[i].author = tag;
+      dd.classList.remove('sp-open');
+      changed();
+      render();
+    };
+    if (!branch) {
+      // Step 1: local files or a branch
+      if (has('Local files working copy')) opt('', 'The files in the workspace, including unsaved changes on disk', '<span class="sp-ex-badge">LOCAL</span>Local files', () => pick('', 'Local files', ''));
+      (d.branches || []).forEach(b => {
+        if (!has(b.label, b.name)) return;
+        const badge = b.kind === 'current' ? 'THIS' : b.kind === 'main' ? 'MAIN' : b.kind === 'release' ? 'RELEASE' : '';
+        opt('', b.name, \`\${badge ? '<span class="sp-ex-badge">' + badge + '</span>' : ''}\${esc(b.label)}<span class="sp-ex-more">&#9656;</span>\`, () => openBranch(row, b.name));
+      });
+      if (!html) html = '<div class="sp-ex-opt" style="opacity:.7">no matching branch: the typed reference is used</div>';
+    } else {
+      // Step 2: the versions of the branch; tagged versions first in each line, others indented
+      const b = (d.branches || []).find(x => x.name === branch) || { label: branch, name: branch };
+      opt('sp-ex-back', 'Back to the branches', '&#9666; ' + esc(b.label), () => { ddBranch[i] = null; showDropdown(row, ''); });
+      const list = versionsOf[branch];
+      if (!list) html += '<div class="sp-ex-opt" style="opacity:.7">Loading versions...</div>';
+      else {
+        list.forEach(v => {
+          if (!has(v.tags.join(' '), v.shortHash, v.subject)) return;
+          const latest = v.latest ? '<span class="sp-ex-badge">LATEST</span>' : '';
+          const title = (v.tags.length ? v.tags.join(', ') + '  ' : '') + v.shortHash + '  ' + v.subject;
+          if (v.tags.length) {
+            opt('', title, \`<span class="sp-ex-badge sp-tag">TAG</span><span class="sp-ex-tagname">\${esc(v.tags.join(', '))}</span>\${latest}<span class="sp-ex-hash">\${esc(v.shortHash)}</span><span class="sp-ex-sub">\${esc(v.subject)}</span>\`,
+              () => pick(v.ref, \`\${v.tags[0]} (\${v.shortHash}) \\u00b7 \${b.name}\`, branch, v.tags[0]));
+          } else {
+            opt('sp-ex-untagged', title, \`\${latest}<span class="sp-ex-hash">\${esc(v.shortHash)}</span><span class="sp-ex-sub">\${esc(v.subject)}</span>\`,
+              () => pick(v.ref, \`\${v.shortHash} \\u00b7 \${b.name}\`, branch));
+          }
+        });
+        if (actions.length === 1) html += '<div class="sp-ex-opt" style="opacity:.7">no matching version: the typed reference is used</div>';
+      }
+    }
+    dd.innerHTML = html;
+    dd.classList.add('sp-open');
+    dd.querySelectorAll('.sp-ex-opt[data-a]').forEach(el => el.addEventListener('mousedown', (e) => {
+      e.preventDefault(); // keep the focus in the input
+      actions[parseInt(el.dataset.a)]();
+    }));
+  }
+
+  function openBranch(row, name) {
+    const i = parseInt(row.dataset.i);
+    ddBranch[i] = name;
+    const input = row.querySelector('.sp-ex-vin');
+    if (!versionsOf[name]) api.postMessage({ type: 'spExportBranch', branch: name });
+    showDropdown(row, '');
+    if (input) { input.select(); }
+  }
+
+  function wire() {
+    const q = (sel) => Array.from(body.querySelectorAll(sel));
+    q('[data-format]').forEach(b => b.addEventListener('click', () => { s.format = b.dataset.format; changed(); render(); }));
+    q('[data-scope]').forEach(b => b.addEventListener('click', () => { s.scope = b.dataset.scope; changed(); render(); }));
+    q('[data-only]').forEach(b => b.addEventListener('click', () => { s.onlyChanged = b.dataset.only === '1'; changed(); render(); }));
+    q('.sp-ex-cover').forEach(el => el.addEventListener('change', () => { s.coverPage = el.value; changed(); }));
+    q('.sp-ex-clearsel').forEach(b => b.addEventListener('click', () => api.postMessage({ type: 'spExportClearSelection' })));
+    q('.sp-ex-ver').forEach(row => {
+      const i = parseInt(row.dataset.i);
+      const input = row.querySelector('.sp-ex-vin');
+      input.addEventListener('focus', () => {
+        input.select();
+        // Open at the branch of the chosen version (step 2), else at the branches
+        ddBranch[i] = s.versions[i].branch && (d.branches || []).some(b => b.name === s.versions[i].branch) ? s.versions[i].branch : null;
+        if (ddBranch[i] && !versionsOf[ddBranch[i]]) api.postMessage({ type: 'spExportBranch', branch: ddBranch[i] });
+        showDropdown(row, '');
+      });
+      input.addEventListener('input', () => {
+        // Typed or pasted reference (hash, tag, branch); a list entry replaces it when picked
+        s.versions[i].ref = input.value.trim();
+        s.versions[i].label = input.value.trim();
+        s.versions[i].branch = '';
+        if (/^local( files)?$/i.test(s.versions[i].ref)) s.versions[i].ref = '';
+        changed();
+        showDropdown(row, input.value);
+      });
+      input.addEventListener('keydown', (e) => { if (e.key === 'Escape' || e.key === 'Enter') { row.querySelector('.sp-ex-dd').classList.remove('sp-open'); input.blur(); } });
+      input.addEventListener('blur', () => setTimeout(() => row.querySelector('.sp-ex-dd').classList.remove('sp-open'), 150));
+      const author = row.querySelector('.sp-ex-author');
+      if (author) author.addEventListener('input', () => { s.versions[i].author = author.value; changed(); });
+      const auto = row.querySelector('.sp-ex-auto');
+      if (auto) auto.addEventListener('click', () => api.postMessage({ type: 'spExportAuthor', index: i, revision: i, ref: s.versions[i].ref }));
+      const del = row.querySelector('.sp-ex-del');
+      if (del) del.addEventListener('click', () => { s.versions.splice(i, 1); changed(); render(); });
+    });
+    q('.sp-ex-add').forEach(b => b.addEventListener('click', () => {
+      const n = s.versions.length;
+      s.versions.push({ ref: '', label: 'Local files', author: 'Rev' + n });
+      changed();
+      render();
+    }));
+    q('.sp-ex-name').forEach(el => el.addEventListener('input', () => { s.fileName = el.value; s.fileNameEdited = true; changed(); }));
+    q('.sp-ex-rename').forEach(b => b.addEventListener('click', () => { s.fileNameEdited = false; s.fileName = ''; changed(); render(); }));
+    q('.sp-ex-folderin').forEach(el => el.addEventListener('input', () => { s.folder = el.value.trim(); changed(); }));
+    q('.sp-ex-folder').forEach(b => b.addEventListener('click', () => {
+      api.postMessage({ type: 'spExportChange', settings: s });
+      api.postMessage({ type: 'spExportPickFolder', folder: s.folder || d.folder });
+    }));
+    q('.sp-ex-open').forEach(b => b.addEventListener('click', () => api.postMessage({ type: 'spExportOpenFolder' })));
+    q('.sp-ex-go').forEach(b => b.addEventListener('click', () => {
+      if (changeTimer) { clearTimeout(changeTimer); changeTimer = null; }
+      api.postMessage({ type: 'spExportRun', settings: s });
+    }));
+  }
+
+  window.addEventListener('message', (e) => {
+    const m = e.data || {};
+    if (m.type === 'spExportData' || m.type === 'spExportShow') {
+      d = m.data;
+      s = JSON.parse(JSON.stringify(d.settings));
+      if (m.refreshed) Object.keys(versionsOf).forEach(k => delete versionsOf[k]);
+      render();
+      if (m.type === 'spExportShow') {
+        if (window.__spExpandHeader) window.__spExpandHeader();
+        if (window.__spOpenSection) window.__spOpenSection('export');
+        box.scrollIntoView({ block: 'nearest' });
+      }
+    } else if (m.type === 'spExportVersions') {
+      versionsOf[m.branch] = m.versions || [];
+      // Refresh an open list that waits for these versions
+      body.querySelectorAll('.sp-ex-ver').forEach(row => {
+        const dd = row.querySelector('.sp-ex-dd');
+        if (dd && dd.classList.contains('sp-open') && ddBranch[parseInt(row.dataset.i)] === m.branch) showDropdown(row, '');
+      });
+    } else if (m.type === 'spExportName' && d) {
+      d.suggestedName = m.name;
+      const el = body.querySelector('.sp-ex-name');
+      if (el && !s.fileNameEdited) el.value = m.name;
+    } else if (m.type === 'spExportAuthor' && s && s.versions[m.index]) {
+      s.versions[m.index].author = m.author;
+      changed();
+      render();
+    } else if (m.type === 'spExportStatus') {
+      status = m.text || '';
+      if (d) d.running = !!m.running;
+      render();
+    }
+  });
+
+  // Ask for the data (cached versions, cover pages, selection); the start page shows the
+  // form right away, so it gets a fresh version list
+  render();
+  api.postMessage({ type: 'spExportInit', refresh: !!window.__spExportStandalone && !d });
 })();
 `
 

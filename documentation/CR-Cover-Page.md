@@ -158,6 +158,21 @@ history/
 | `Consequences if not approved` | string | No | Impact if the CR is not approved |
 | `Clauses affected` | string | No | List of affected sections (e.g., "8.3.1, 9.1") |
 
+#### Markdown in the long text fields
+
+`Reason for change`, `Summary of change`, `Consequences if not approved` and `Other comments` are rendered as **markdown** in the HTML and DOCX cover page. In the JSON string:
+
+- `\n` starts a new line, `\n\n` (an empty line) a new paragraph,
+- `**bold**`, `*italic*`, `` `code` `` and `~~strikethrough~~` format text,
+- lines starting with `- ` or `1. ` form bullet or numbered lists,
+- markdown tables (`| A | B |\n|---|---|\n| 1 | 2 |`) become tables in the cell.
+
+Raw HTML is shown as text. Example:
+
+```json
+"Reason for change": "The handling of handover failures is ambiguous:\n\n- the source eNB may release the UE context too early\n- the target eNB has **no** timer for it\n\n| Clause | Problem |\n|---|---|\n| 8.3.1 | no timer |"
+```
+
 ### Related Specifications
 
 | Field | Type | Required | Description |

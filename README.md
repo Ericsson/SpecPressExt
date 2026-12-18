@@ -123,6 +123,17 @@ The fixed header at the top of the preview shows the mode (e.g. "Live (changes v
 
 **Outline** opens a foldable list of all numbered headings with their derived section numbers on the left of the preview (like the navigation pane in MS Word): in the live preview of all files of the specification, in the multi-page preview of the shown files. Headings deeper than level 4 are folded at first; *Expand* / *Collapse* unfold and fold everything, *Default* returns to the initial folding, and the edge between outline and page can be dragged. Folders without a file of their own are listed with the heading the preview derives from the folder name. A click on a heading jumps there in the preview (the editor follows); a heading outside the rendered part opens in the editor and the preview follows. The heading of the section at the top of the preview is marked. If the page would get less than its own width next to the outline (the page width set in the stylesheet, 750 px in the built-in 3GPP stylesheet), the outline lies over the page and closes after a click. Clicking *Outline* again closes it. The outline needs `specpress.deriveSectionNumbers`.
 
+*⋯* in the header unfolds the options: "Follow git diffs" and two foldable sections, **Release, Version, CR** and **Export** (see 1.5.4).
+
+**Release, Version, CR** helps to switch the working copy without git knowledge:
+
+- The first line shows the branch of the working copy, its target release (for a CR branch) and whether there are uncommitted changes.
+- The buttons list the protected branches: *main* and the release branches (*Rel-20*, *Rel-21*, …). Choose one and click *Switch to …*: SpecPress fetches from the remote (`git fetch`), switches to the branch and updates it to its latest published version.
+- *CRs of …* lists the CR branches (all other branches, also those that exist only on the remote) of that release, newest first; type to filter, *all releases* shows all of them. Choose one and click *Switch to …*.
+- The target release of a CR branch is the `Release` field of its CR meta data (`history/CRxxxx.json`, as the CI pipeline uses it), otherwise the release branch it was created from, otherwise *main*.
+- On a CR branch, the section also checks the CR meta data against the target release: **"Current version"** must be the latest specification version tagged on that release branch (tags with a version number x.y.z, e.g. `20.2.0`; TDoc-number tags are ignored), and that version must be merged into the CR branch. Otherwise it shows a warning, e.g. *"Current version" is 20.1.0, but the latest version on Rel-20 is 20.2.0 — update "Current version"* and *the latest version of Rel-20 is not merged into this branch yet — merge Rel-20 into it*. Without a `Release` field, the target release is deduced from "Current version" (2.0.6 → Rel-2). A DOCX or HTML export with the CR cover page shows the same warning first.
+- If the working copy has uncommitted changes, a dialog explains the choices before switching: **Commit** (save them as a new version of the current branch in the local repository; published only when you push), **Stash** (put them aside without publishing; get them back later on any branch via Source Control › Stashes or `git stash pop`) or **Discard** (throw them away, after a second confirmation; files git does not track are kept).
+
 *Multi* in the header asks for the scope of the multi-page preview: the entire specification or one of the recently used selections (files/folders and versions). Other selections are made in the Explorer ("SpecPress: Preview Selected"). `Ctrl+Shift+M` shows the last multi-page preview you started.
 
 While you type or move the cursor, the preview keeps the edited line visible at the same height as in the editor: a cursor near the bottom of the editor puts the corresponding preview content near the bottom of the preview. When you scroll in the preview, the editor follows.
@@ -159,38 +170,29 @@ In the multi-page preview, SpecPress extracts leading comment lines (if any) and
 
 Figure 1.5.3-1: Live preview of ASN.1 files
 
-### 1.5.4 HTML export
+### 1.5.4 Export form (HTML and DOCX)
 
-To export an HTML version, select one or more files and/or folders in the VS-Code explorer pane. Right-click and choose "**SpecPress: Export as HTML**". The extension then guides you through the following steps:
+HTML and DOCX exports are configured in the **Export** form of the SpecPress Preview view: click *⋯* in the preview's header (the form is also shown on the view's start page). To export selected files or folders, select them in the Explorer, right-click and choose "**SpecPress: Export**": the view opens with the form and *Selected files* preset. All options are shown side by side and are remembered per workspace:
 
-1. **Version selection** — A searchable commit picker appears. Choose "Local files (current workspace)" to export the current working copy, or select a specific commit/branch/tag.
+- **Format** — *DOCX* or *HTML*.
+- **Scope** — *Entire specification* or *Selected files*: the files/folders chosen in the Explorer via "SpecPress: Export", otherwise the file open in the editor (*current file* switches back to it).
+- **Cover page** — No cover page, the standard front page (`specpress.frontPageData`) or the CR cover page (if a `history/CRxxxx.json` exists). Invalid CR data asks once whether to continue.
+- **Version** — the version to export (or the base of a DIFF), chosen in two steps: first *Local files* or a branch (*This branch (name)*, *Main branch*, the release branches *Rel-20*, *Rel-21*, …, then the other branches), then a version of that branch. Tagged versions (e.g. TDoc numbers on feature branches, specification versions on Rel-x branches) show the tag in front; untagged versions are indented. Typing filters the list; any hash, tag or branch can also be typed or pasted.
+- **+ revision** — adds a *1st revision*, *2nd revision*, … for a DIFF with tracked changes. DOCX: each revision has an author (default *Rev1*, *Rev2*, …; a tagged version fills in its tag, e.g. the TDoc number; *A* fills in the former suggestion from hash and commit message). Up to 5 versions with Microsoft Word, 2 with LibreOffice; HTML compares 2 versions.
+- **Sections** (DIFF only) — *Only changed* or *All selected* sections.
+- **Folder** — the target folder (default: `specpress.defaultExportFolder` or the last one used): type it, or *Choose ...* opens a folder dialog in the entered folder (or its nearest existing parent); *Open folder* opens it in the system's file manager.
+- **File name** — proposed with a timestamp and the version(s) (CR file name for a DIFF with CR cover page); edit it, or *↻* for the proposal again.
+- **Export** — runs the export. Missing linked files (images, JsonTables) are reported first, as before.
 
-2. **Diff version selection** (optional) — A second picker appears. Choose "None" to export a plain HTML file, or select a second version to produce a tracked-changes HTML diff with insertions and deletions highlighted inline.
+#### HTML export
 
-3. **Cover page selection** (spec root only) — Same options as DOCX export (Specification Front Page, CR Cover Page, or No Front Page).
-
-4. **Save location** — A save dialog opens with a timestamped default filename. For a diff export the filename encodes both version hashes (e.g. `...DIFF_abc1234_vs_def5678.html`).
-
-The function converts and exports the concatenated files including an embedded CSS. It creates a `media/` directory next to the HTML file containing all images used in the document. For git-sourced exports, images are read directly from the git commit.
+The function converts and exports the concatenated files including an embedded CSS. It creates a `media/` directory next to the HTML file containing all images used in the document. For git-sourced exports, images are read directly from the git commit. With a revision, it produces a tracked-changes HTML diff with insertions and deletions highlighted inline.
 
 The HTML file can be shared and opened in a browser.
 
 ### 1.5.5 DOCX export
 
-To export a DOCX version, select one or more files and/or folders in the VS-Code explorer pane. Right-click and choose "**SpecPress: Export as DOCX**". The extension then guides you through the following steps:
-
-1. **Version selection** — A searchable commit picker appears showing the 200 most recent git commits. Choose "Local files (current workspace)" to export the current working copy, or select a specific commit/branch/tag to export an older version. You can type to filter by commit message, hash, or ref name.
-
-2. **Front page selection** (spec root only) — When exporting from the specification root, you can choose between:
-    - **Specification Front Page** — Uses the configured front page (if `specpress.frontPageData` is set)
-    - **CR Cover Page** — Uses a Change Request cover page if a draft CR file (`CRxxxx.json`) is detected in the `history/` folder
-    - **No Front Page** — Exports without a cover page
-
-   The extension automatically detects available options and validates CR data. If validation fails, an error dialog shows the issues with an "Open CR File" button to fix them. See the [CR Cover Page documentation](https://github.com/Ericsson/SpecPressExt/blob/main/documentation/CR-Cover-Page.md) for details on creating CR files.
-
-3. **Save location** — A save dialog opens with a timestamped default filename (e.g. `2026-03-31 14-30-00 Export.docx`). If exporting from a git commit, the short hash is appended (e.g. `...Export_abc1234.docx`). The dialog initially opens in the folder configured via `specpress.defaultExportFolder`, or in the last used export folder.
-
-4. **Export** — The extension collects all markdown and ASN.1 files from the selection, processes section numbers, renders mermaid diagrams, converts equations, and generates the DOCX file with 3GPP-style formatting.
+The extension collects all markdown and ASN.1 files of the scope, processes section numbers, renders mermaid diagrams, converts equations, and generates the DOCX file with 3GPP-style formatting. See the [CR Cover Page documentation](https://github.com/Ericsson/SpecPressExt/blob/main/documentation/CR-Cover-Page.md) for details on creating CR files.
 
 **Standalone CR Cover Page Export:**
 
@@ -198,7 +200,7 @@ You can export just a CR cover page without specification content:
 
 1. Navigate to `spec/history/` folder
 2. Right-click on a CR JSON file (e.g., `CR1234.json` or `CRxxxx.json`)
-3. Select "SpecPress: Export as DOCX"
+3. Select "SpecPress: Export" and export as DOCX
 4. The extension exports only the CR cover page as a DOCX file
 
 ![DOCX file in MS-Word](https://raw.githubusercontent.com/Ericsson/SpecPressExt/main/images/06_docx_file_in_MS-Word.png)
@@ -209,15 +211,15 @@ To generate a **PDF** version of the specification, it is recommended to generat
 
 ### 1.5.6 DOCX DIFF (Change Request)
 
-The "**Compare as DOCX**" function generates a tracked-changes comparison between 2-5 versions of your specification. This is useful for creating Change Requests (CRs) or reviewing changes across multiple versions.
+A DOCX DIFF (*+ revision* in the export form, see 1.5.4) generates a tracked-changes comparison between 2-5 versions of your specification. This is useful for creating Change Requests (CRs) or reviewing changes across multiple versions.
 
 **Quick Start:**
 1. Select files/folders in the Explorer pane
-2. Right-click → "**Compare as DOCX**"
-3. Select versions (2-5 commits or local files)
-4. Enter author names for each transition (smart defaults provided)
-5. Choose the sections to include: **Only changed sections** or **All selected sections**
-6. Save with auto-generated filename
+2. Right-click → "**SpecPress: Export**", choose *DOCX* in the form
+3. Choose the version and add revisions with *+ revision* (up to 5 versions in total)
+4. Enter the author of each revision (*A* fills in hash and commit message)
+5. Choose the sections to include: **Only changed** or **All selected**
+6. Click *Export* (file name proposed automatically)
 
 Placeholders ("=== unmodified sections omitted ===") are inserted automatically wherever content is left out, unless the entire specification root is exported. With **Only changed sections**, every (sub-)section that is identical in all versions is left out, e.g. when 3 of 5 sub-sections in 2 files were changed and the whole specification root is selected, only those 3 sub-sections are exported, with placeholders before, between and after them. Sections are matched between versions by their headings, so renamed, moved or split files do not cause unchanged sections to be included. The same choice is offered for an HTML export of two versions (HTML diff).
 

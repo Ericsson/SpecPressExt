@@ -8,20 +8,21 @@ It requires either Microsoft Word or LibreOffice to be installed locally.
 
 - **Multi-version support** - Compare 2-5 versions (commits or local files) in a single operation
 - **Author attribution** - Each version transition gets its own author name in tracked changes
-- **Smart defaults** - Author names default to commit hash + first 40 characters of commit message
+- **Smart defaults** - Author names default to *Rev1*, *Rev2*, …; *A* fills in commit hash + first 40 characters of the commit message
 - **CR-based filenames** - Automatically generates filenames from CR metadata when available
 - **Cross-platform** - Works with Microsoft Word (Windows) or LibreOffice (Windows, Linux, macOS)
-- **Flexible selection** - Press Enter on "None" from the 3rd version onwards to finish early
 
 ## Basic Usage
 
-1. **Select files/folders** in the VS Code Explorer
-2. **Right-click** → "Compare as DOCX"
-3. **Select versions** - Pick 2-5 commits or local files
-4. **Enter author names** - For each version transition (smart defaults provided)
-5. **Choose the sections to include** - *Only changed sections* (every unchanged (sub-)section is replaced by an "=== unmodified sections omitted ===" placeholder) or *All selected sections*. Placeholders for parts outside the selection are inserted automatically unless the entire specification root is exported.
-6. **Save** - Choose location (filename auto-generated if CR exists)
-7. **Open result** - Click "Open in Word" button in notification
+The DOCX DIFF is set up in the **Export** form of the SpecPress Preview view (preview header *⋯*, or Explorer → right-click → "**SpecPress: Export**", which presets the selected files):
+
+1. **Format** *DOCX*, **Scope** *Entire specification* or *Selected files*
+2. **Version** - the baseline: a commit, tag, branch or local files (filterable list, or type/paste a reference)
+3. **+ revision** - adds the *1st revision*, *2nd revision*, … (2-5 versions in total; LibreOffice: 2)
+4. **Author** of each revision - default *Rev1*, *Rev2*, …; *A* proposes `{shortHash}_{first40charsOfMessage}`
+5. **Sections** - *Only changed* (every unchanged (sub-)section is replaced by an "=== unmodified sections omitted ===" placeholder) or *All selected*. Placeholders for parts outside the selection are inserted automatically unless the entire specification root is exported.
+6. **Folder** and **File name** - proposed (CR file name if a CR cover page is chosen), editable
+7. **Export** - then "Open in Word" in the notification, or *Open folder* in the form
 
 ## Version Selection
 
@@ -33,15 +34,12 @@ It requires either Microsoft Word or LibreOffice to be installed locally.
 ### First Revision (Version 2)
 
 - Select a commit or local files
-- Enter author name for changes from v1 → v2
-- **Smart default**: `{shortHash}_{first40charsOfMessage}`
+- Author name for changes from v1 → v2
 
 ### Additional Revisions (Version 3-5)
 
-- **"None" option** appears at top of picker (selected by default)
-- Press **Enter** to finish with current versions
-- Or select another commit/local files and provide author name
-- Continue up to 5 versions total
+- Add them with *+ revision*; remove one with *✕*
+- Continue up to 5 versions total (Microsoft Word)
 
 ### Example: 3-Version Comparison
 

@@ -643,6 +643,72 @@ function warnIfMscgenMissing() {
   }
 }
 
+/** Release branches (Rel-20, rel-21, release/21, Release-19 ...) and their number. */
+const RELEASE_BRANCH_RE = /^rel(?:ease)?[-_/ ]?(\d+)/i
+const MAIN_BRANCH_RE = /^(main|master)$/i
+
+/**
+ * Branches offered by the export form's version selection (step 1), in this order:
+ * "This branch (name)", "Main branch", the release branches (Rel-20, Rel-21, ...), then the
+ * other branches by recent activity.
+ * @param {string} repoRoot
+ * @returns {{name: string, label: string, kind: 'current'|'main'|'release'|'other', hash: string}[]}
+ */
+function listBranchChoices(repoRoot) {
+  const all = getAllBranchesInfo(repoRoot)
+  const current = getCurrentBranchInfo(repoRoot, all)
+  const out = []
+  const used = new Set()
+  const add = (b, label, kind) => {
+    if (!b || used.has(b.name)) return
+    used.add(b.name)
+    out.push({ name: b.name, label, kind, hash: b.hash })
+  }
+  if (current) add(all.find(b => b.name === current.name) || current, `This branch (${current.name})`, 'current')
+  all.filter(b => MAIN_BRANCH_RE.test(b.name)).forEach(b => add(b, `Main branch (${b.name})`, 'main'))
+  all.filter(b => RELEASE_BRANCH_RE.test(b.name))
+    .sort((a, b) => parseInt(a.name.match(RELEASE_BRANCH_RE)[1]) - parseInt(b.name.match(RELEASE_BRANCH_RE)[1]) || a.name.localeCompare(b.name))
+    .forEach(b => add(b, b.name, 'release'))
+  all.forEach(b => add(b, b.name, 'other'))
+  return out
+}
+
+/**
+ * Versions (commits) of a branch for the export form's version selection (step 2), newest
+ * first, with their tags (e.g. TDoc numbers on feature branches, specification versions on
+ * Rel-x branches).
+ * @param {string} repoRoot
+ * @param {string} branch
+ * @param {number} [max=200]
+ * @returns {{ref: string, shortHash: string, subject: string, tags: string[], latest: boolean}[]}
+ */
+function listBranchVersions(repoRoot, branch, max = 200) {
+  return getBranchLog(repoRoot, branch, max).map((e, i) => ({
+    ref: e.hash,
+    shortHash: e.shortHash,
+    subject: e.subject,
+    tags: (e.refNames || '').split(', ').filter(r => r.startsWith('tag: ')).map(r => r.slice(5)),
+    latest: i === 0,
+  }))
+}
+
+/**
+ * Resolves a typed git reference (hash, tag, branch) to a commit.
+ * @returns {{ref: string, shortHash: string, subject: string}|null}
+ */
+function resolveGitRef(repoRoot, ref) {
+  if (!ref || /^-/.test(ref)) return null
+  try {
+    const opts = { cwd: repoRoot, encoding: 'utf8', windowsHide: true }
+    const hash = execFileSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], opts).trim()
+    if (!hash) return null
+    const [shortHash, subject] = execFileSync('git', ['log', '-1', '--format=%h%x09%s', hash], opts).trim().split('\t')
+    return { ref: hash, shortHash, subject: subject || '' }
+  } catch (e) {
+    return null
+  }
+}
+
 /**
  * Asks which sections a DIFF export should contain.
  * @returns {Promise<boolean|null>} true = only the changed (sub-)sections,
@@ -687,5 +753,8 @@ module.exports = {
   buildBranchStepItems,
   isLikelyProtectedBranch,
   matchesTyped,
-  resolveRepoRootForSpec
+  resolveRepoRootForSpec,
+  listBranchChoices,
+  listBranchVersions,
+  resolveGitRef
 }

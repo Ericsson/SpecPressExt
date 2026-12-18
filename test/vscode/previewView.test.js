@@ -205,6 +205,24 @@ function makeProvider(configured = true) {
     assert.strictEqual(p.outlineOpen, false)
   })
 
+  await test('export form: messages go to the export hook; its data is kept for the next page and the start page', async () => {
+    const got = []
+    const p = new PreviewViewProvider({ isConfigured: () => true, onEnable() {}, onExportMessage: (m) => got.push(m), getHeaderState: () => header })
+    const v = makeView()
+    p.resolveWebviewView(v)
+    assert.ok(v.webview.html.includes('id="sp-export"'), 'form on the start page')
+    v._msg({ type: 'spExportRun', settings: { format: 'docx' } })
+    await Promise.resolve()
+    assert.strictEqual(got[0].type, 'spExportRun')
+    p.postExport({ type: 'spExportShow', data: { settings: { format: 'html' }, marker: 'XYZ' } })
+    assert.strictEqual(v.webview.posted[v.webview.posted.length - 1].type, 'spExportShow')
+    const panel = p.open()
+    panel.webview.html = '<html><head></head><body></body></html>'
+    assert.ok(v.webview.html.includes('"marker":"XYZ"'), 'form data embedded in the page')
+    assert.ok(v.webview.html.includes('window.__spExportExpand = true'), 'options area opened after "SpecPress: Export"')
+    assert.ok(/class="sp-more">[\s\S]*id="sp-export"/.test(v.webview.html), 'form in the options area')
+  })
+
   console.log(`\n${passed} passed, ${failed} failed`)
   process.exit(failed ? 1 : 0)
 })()
