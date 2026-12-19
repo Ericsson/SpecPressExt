@@ -1,10 +1,14 @@
 .vscode
 .amazonq
+.kiro
+TODO.md
 .github
 .gitignore
 .gitattributes
 
-# Development only: tests, dev/release scripts, CI templates, TypeScript config
+# Development only: tests, dev/release scripts, CI templates, TypeScript config.
+# documentation/ is linked from the README with absolute GitHub URLs.
+documentation/
 test/
 scripts/
 ci_templates/
@@ -30,7 +34,8 @@ images/
 !images/comment-unresolved.svg
 !images/logo.png
 
-# Node modules: exclude TypeScript types, docs, tests, source maps
+# Node modules: exclude TypeScript types, docs, tests, source maps.
+# LICENSE files are kept: the licenses of the bundled packages require their notices.
 node_modules/@types/
 node_modules/**/test/
 node_modules/**/tests/
@@ -39,8 +44,6 @@ node_modules/**/*.map
 node_modules/**/CHANGELOG*
 node_modules/**/HISTORY*
 node_modules/**/README*
-node_modules/**/LICENSE*
-node_modules/**/LICENCE*
 node_modules/**/.eslint*
 node_modules/**/.travis*
 node_modules/**/.github/

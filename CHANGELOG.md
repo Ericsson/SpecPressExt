@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Tests on GitHub for every pull request and push to `main`** (`.github/workflows/ci.yml`); before, only the release workflow ran them. The GitHub Actions are pinned to commit SHAs (kept up to date by Dependabot), the release workflow has no default permissions, and the Open VSX token is passed via the environment to a pinned `ovsx` version.
+- **The VSIX contains the license files of the bundled packages** (their licenses require the notices; `.vscodeignore` removed them). `documentation/` is no longer packaged (the README links to it on GitHub).
 - **One git wrapper** — All git calls of the extension's specification features and of specpress go through specpress `git()` / `gitSync()` (no shell, timeout, git's error output captured instead of printed); typed refs are resolved with the new `describeCommit()`. The band combination pane keeps its own calls (also without a shell now).
 
 ### Fixed

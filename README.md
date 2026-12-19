@@ -428,7 +428,7 @@ All tests run with Node.js and do not require VS-Code. After `npm install`, run 
 npm test
 ```
 
-The full test suite includes a DOCX DIFF end-to-end test that requires Microsoft Word. If Word is not installed, this test is automatically skipped with a message.
+The full test suite includes DOCX DIFF end-to-end tests that require Microsoft Word or LibreOffice, and tests that need Chrome/Edge for mermaid. If these programs are not installed, the tests are skipped with a message. On GitHub, the workflow `.github/workflows/ci.yml` runs `npm test` for every pull request and every push to `main`.
 
 For faster testing during development, use the quick mode which skips slow tests:
 
