@@ -10,7 +10,7 @@
 const vscode = require('vscode')
 const fs = require('fs')
 const path = require('path')
-const { execFile, execFileSync } = require('child_process')
+const { execFile } = require('child_process')
 const { detectBackends, getRepoRoot } = require('../../lib')
 const { listBranchChoices, listBranchVersions, resolveGitRef, formatExportTimestamp, generateCRFilename } = require('./helpers')
 const { coverPageOptions } = require('./coverPageSelector')
@@ -42,8 +42,7 @@ function authorSuggestion(repoRoot, ref, index) {
   try {
     const r = resolveGitRef(repoRoot, ref)
     if (!r) return `Rev${index}`
-    const msg = execFileSync('git', ['log', '-1', '--format=%s', r.ref], { cwd: repoRoot, encoding: 'utf8' }).trim()
-    const sanitized = msg.substring(0, 40)
+    const sanitized = r.subject.substring(0, 40)
       .replace(/[<>:"/\\|?*]/g, '_').replace(/\s+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '')
     return `${r.shortHash}_${sanitized}`
   } catch (e) {

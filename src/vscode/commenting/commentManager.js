@@ -2,7 +2,7 @@ const vscode = require('vscode')
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
-const { execSync } = require('child_process')
+const { git } = require('../../../lib')
 const { getStatus } = require('./commentStyles')
 const { validateCommentPosition } = require('./commentPositionValidator')
 const { extractSnippet } = require('./snippetExtractor')
@@ -107,7 +107,7 @@ class CommentManager {
 
   async getCurrentCommitHash(specRoot) {
     try {
-      return execSync('git rev-parse HEAD', { cwd: specRoot, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] }).trim()
+      return (await git(specRoot, ['rev-parse', 'HEAD'])).trim()
     } catch (e) {
       return null
     }

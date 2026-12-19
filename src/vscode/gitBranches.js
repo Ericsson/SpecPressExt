@@ -7,29 +7,15 @@
  * (history/CRxxxx.json, as the CI pipeline uses it), else the release branch it was created
  * from (latest merge-base), else main.
  *
- * All git calls run without a shell (execFile) and, for the lists, asynchronously.
+ * All git calls run without a shell and asynchronously (specpress git()).
  */
-const { execFile } = require('child_process')
+const { git } = require('../../lib')
 
 const RELEASE_RE = /^rel(?:ease)?[-_/ ]?(\d+)/i
 const MAIN_RE = /^(main|master)$/i
 // Only the draft CR meta data of the CR being prepared (placeholder number). CR####.json files
 // with real numbers belong to earlier CRs already merged into the release branch.
 const CR_FILE_RE = /(^|\/)CRxxxx\.json$/i
-
-/** Runs git; resolves with stdout, rejects with an Error carrying stderr. */
-function git(repoRoot, args, opts = {}) {
-  return new Promise((resolve, reject) => {
-    execFile('git', args, { cwd: repoRoot, encoding: 'utf8', maxBuffer: 20 * 1024 * 1024, windowsHide: true, timeout: opts.timeout || 120000 },
-      (err, stdout, stderr) => {
-        if (err) {
-          const e = new Error((stderr || err.message || '').trim())
-          e.code = err.code
-          reject(e)
-        } else resolve(stdout)
-      })
-  })
-}
 
 const isProtected = (name) => MAIN_RE.test(name) || RELEASE_RE.test(name)
 const releaseNumber = (name) => { const m = name.match(RELEASE_RE); return m ? parseInt(m[1], 10) : null }

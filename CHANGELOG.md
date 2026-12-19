@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`specpress.renderers` only from the user settings** — The custom renderers are JavaScript run in the extension host; values from workspace settings (e.g. a cloned repository's `.vscode/settings.json`) are ignored now.
 - **Comment links are checked** — "Show comment" from a hover and "JSON" in the comment view only open comment files of the configured specification roots.
 
+### Changed
+
+- **One git wrapper** — All git calls of the extension's specification features and of specpress go through specpress `git()` / `gitSync()` (no shell, timeout, git's error output captured instead of printed); typed refs are resolved with the new `describeCommit()`. The band combination pane keeps its own calls (also without a shell now).
+
 ### Fixed
 
 - **Mermaid diagrams containing the word "PORT" were not rendered** (headless browser, CLI and preview): the result was posted to a wrong address and the rendering timed out after 55 s. Text such as `</script>` in a diagram no longer breaks the rendering page either.

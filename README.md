@@ -412,6 +412,7 @@ Key patterns:
 - **Single preview** — one preview webview (the SpecPress Preview view in the secondary side bar); clean up on disposal.
 - **Lifecycle management** — tie listener disposal to panel disposal; push all disposables to `context.subscriptions`.
 - **Webview security** — every webview gets a Content-Security-Policy via `withCsp()` (`src/vscode/webviewUtils.js`); the extension's own scripts are written as `<script nonce="${NONCE}">`, no inline event handlers, and values inserted into HTML are escaped with `escapeHtml`.
+- **Git calls** — through the library's `git()` (async) and `gitSync()` (`lib/common/gitHelpers.js`): no shell, arguments as an array. Refs typed by the user are resolved with `describeCommit()` / `resolveCommit()`, which reject refs starting with `-`.
 
 ### 1.6.5 Coding style
 

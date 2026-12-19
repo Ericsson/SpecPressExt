@@ -288,7 +288,7 @@ class BcTreeProvider {
   }
 
   async getModifiedFiles() {
-    const { execSync } = require('child_process')
+    const { execFileSync } = require('child_process')
     const modifiedFiles = new Set()
 
     const bcFolder = this.config.raw.get('bandCombinationFolder', '')
@@ -304,7 +304,7 @@ class BcTreeProvider {
     // Get modified files from each repo
     for (const gitRoot of gitRepos) {
       try {
-        const output = execSync('git status --porcelain', {
+        const output = execFileSync('git', ['status', '--porcelain'], {
           cwd: gitRoot,
           encoding: 'utf8'
         })

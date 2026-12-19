@@ -1,8 +1,9 @@
 const vscode = require('vscode')
 const fs = require('fs')
 const path = require('path')
-const { execFile, execFileSync, spawn } = require('child_process')
-const { getGitLog, getRepoRoot, collectFiles, collectFilesFromCommit, insertOmittedMarkers, findWinword } = require('../../lib')
+const { execFile, spawn } = require('child_process')
+const { getGitLog, getRepoRoot, gitSync, describeCommit, collectFiles, collectFilesFromCommit, insertOmittedMarkers, findWinword } = require('../../lib')
+const { RELEASE_RE: RELEASE_BRANCH_RE, MAIN_RE: MAIN_BRANCH_RE } = require('./gitBranches')
 
 const NOT_CONFIGURED_MSG = 'SpecPress: specpress.specificationRootPath is not configured. Set it in workspace settings to enable SpecPress features.'
 
@@ -100,7 +101,7 @@ function getCurrentBranch(repoRoot) {
   } catch (e) { /* .git/HEAD not readable this way (worktree/submodule) — fall through */ }
 
   try {
-    const name = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).trim()
+    const name = gitSync(repoRoot, ['rev-parse', '--abbrev-ref', 'HEAD']).trim()
     return (name && name !== 'HEAD') ? name : null
   } catch (e) {
     return null
@@ -115,11 +116,8 @@ function getCurrentBranch(repoRoot) {
  */
 function getAllBranchesInfo(repoRoot) {
   try {
-    const raw = execFileSync(
-      'git',
-      ['for-each-ref', '--sort=-committerdate', '--format=%(refname:short)%09%(objectname)%09%(committerdate:unix)', 'refs/heads/'],
-      { cwd: repoRoot, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 }
-    )
+    const raw = gitSync(repoRoot,
+      ['for-each-ref', '--sort=-committerdate', '--format=%(refname:short)%09%(objectname)%09%(committerdate:unix)', 'refs/heads/'])
     return raw.trim().split('\n').filter(Boolean).map(line => {
       const [name, hash, date] = line.split('\t')
       return { name, hash, date: parseInt(date, 10) || 0 }
@@ -177,7 +175,7 @@ const PARENT_BRANCH_CANDIDATE_LIMIT = 2
 function findParentBranch(repoRoot, currentBranch, candidateBranches) {
   for (const branch of candidateBranches.slice(0, PARENT_BRANCH_CANDIDATE_LIMIT)) {
     try {
-      const mergeBase = execFileSync('git', ['merge-base', currentBranch, branch], { cwd: repoRoot, encoding: 'utf8' }).trim()
+      const mergeBase = gitSync(repoRoot, ['merge-base', currentBranch, branch]).trim()
       if (mergeBase) return { branch, mergeBase }
     } catch (e) { /* unrelated history: merge-base fails — try the next candidate */ }
   }
@@ -194,11 +192,9 @@ function findParentBranch(repoRoot, currentBranch, candidateBranches) {
  * @returns {{hash: string, shortHash: string, subject: string, refNames: string}[]}
  */
 function getBranchLog(repoRoot, ref, maxCount) {
+  if (!ref || String(ref).startsWith('-')) return []
   try {
-    const raw = execFileSync(
-      'git', ['log', ref, '--format=%H%x09%h%x09%s%x09%D', '-n', String(maxCount)],
-      { cwd: repoRoot, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 }
-    )
+    const raw = gitSync(repoRoot, ['log', ref, '--format=%H%x09%h%x09%s%x09%D', '-n', String(maxCount)])
     return raw.trim().split('\n').filter(Boolean).map(line => {
       const [hash, shortHash, subject, refNames] = line.split('\t')
       return { hash, shortHash, subject, refNames: refNames || '' }
@@ -640,9 +636,6 @@ function warnIfMscgenMissing() {
   }
 }
 
-/** Release branches (Rel-20, rel-21, release/21, Release-19 ...) and their number. */
-const RELEASE_BRANCH_RE = /^rel(?:ease)?[-_/ ]?(\d+)/i
-const MAIN_BRANCH_RE = /^(main|master)$/i
 
 /**
  * Branches offered by the export form's version selection (step 1), in this order:
@@ -694,16 +687,7 @@ function listBranchVersions(repoRoot, branch, max = 200) {
  * @returns {{ref: string, shortHash: string, subject: string}|null}
  */
 function resolveGitRef(repoRoot, ref) {
-  if (!ref || /^-/.test(ref)) return null
-  try {
-    const opts = { cwd: repoRoot, encoding: 'utf8', windowsHide: true }
-    const hash = execFileSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], opts).trim()
-    if (!hash) return null
-    const [shortHash, subject] = execFileSync('git', ['log', '-1', '--format=%h%x09%s', hash], opts).trim().split('\t')
-    return { ref: hash, shortHash, subject: subject || '' }
-  } catch (e) {
-    return null
-  }
+  return describeCommit(repoRoot, ref)
 }
 
 /**

@@ -327,3 +327,48 @@ describe('resolveCommit', () => {
     assert.strictEqual(resolveCommit(repoDir, branch), commitHash)
   })
 })
+
+describe('git wrappers (git, gitSync, describeCommit)', () => {
+  const { git, gitSync, describeCommit } = require('../../../lib/common/gitHelpers')
+  let repoDir, tmpBase, commitHash
+
+  before(() => {
+    tmpBase = path.join(os.tmpdir(), 'specpress-git-wrapper-test-' + Date.now())
+    repoDir = path.join(tmpBase, 'repo')
+    fs.mkdirSync(repoDir, { recursive: true })
+    fs.writeFileSync(path.join(repoDir, 'a.md'), '# A\n')
+    execSync('git init', { cwd: repoDir, stdio: 'pipe' })
+    execSync('git config commit.gpgsign false', { cwd: repoDir, stdio: 'pipe' })
+    execSync('git add -A', { cwd: repoDir, stdio: 'pipe' })
+    execSync('git -c user.email="t@t" -c user.name="T" commit -m "first commit"', { cwd: repoDir, stdio: 'pipe' })
+    commitHash = execSync('git rev-parse HEAD', { cwd: repoDir, encoding: 'utf8' }).trim()
+  })
+
+  after(() => {
+    try { fs.rmSync(tmpBase, { recursive: true, force: true }) } catch (e) {}
+  })
+
+  test('gitSync returns stdout; arguments are not interpreted by a shell', () => {
+    assert.strictEqual(gitSync(repoDir, ['rev-parse', 'HEAD']).trim(), commitHash)
+    // A shell would run the second command; git gets it as one (invalid) argument
+    assert.throws(() => gitSync(repoDir, ['rev-parse', 'HEAD && echo injected']))
+  })
+
+  test('gitSync returns a Buffer with encoding "buffer"', () => {
+    assert.ok(Buffer.isBuffer(gitSync(repoDir, ['show', 'HEAD:a.md'], { encoding: 'buffer' })))
+  })
+
+  test('git resolves with stdout and rejects with git\'s message', async () => {
+    assert.strictEqual((await git(repoDir, ['rev-parse', 'HEAD'])).trim(), commitHash)
+    await assert.rejects(git(repoDir, ['rev-parse', '--verify', 'no-such-ref']), /no-such-ref|Needed a single revision|fatal/)
+  })
+
+  test('describeCommit: full hash, short hash and subject; null for invalid refs', () => {
+    const c = describeCommit(repoDir, 'HEAD')
+    assert.strictEqual(c.ref, commitHash)
+    assert.ok(commitHash.startsWith(c.shortHash))
+    assert.strictEqual(c.subject, 'first commit')
+    assert.strictEqual(describeCommit(repoDir, 'no-such-ref'), null)
+    assert.strictEqual(describeCommit(repoDir, '--output=x'), null)
+  })
+})

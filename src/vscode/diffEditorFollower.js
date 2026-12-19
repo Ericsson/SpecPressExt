@@ -10,8 +10,7 @@
  */
 const vscode = require('vscode')
 const path = require('path')
-const { execFileSync } = require('child_process')
-const { getRepoRoot } = require('../../lib')
+const { getRepoRoot, describeCommit } = require('../../lib')
 
 const SPEC_FILE_RE = /\.(md|markdown|asn)$/i
 
@@ -72,15 +71,8 @@ function makeDiff(config, originalUri, modifiedUri) {
  * @returns {{repoRoot: string, commit: string, shortHash: string}|null}
  */
 function resolveRef(repoRoot, ref) {
-  if (!ref || ref.startsWith('-')) return null
-  try {
-    const opts = { cwd: repoRoot, encoding: 'utf8', windowsHide: true }
-    const commit = execFileSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], opts).trim()
-    const shortHash = execFileSync('git', ['rev-parse', '--short', commit], opts).trim()
-    return commit ? { repoRoot, commit, shortHash } : null
-  } catch (e) {
-    return null
-  }
+  const c = describeCommit(repoRoot, ref)
+  return c ? { repoRoot, commit: c.ref, shortHash: c.shortHash } : null
 }
 
 /**
