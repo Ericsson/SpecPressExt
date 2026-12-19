@@ -1,14 +1,13 @@
 const vscode = require('vscode')
 const fs = require('fs')
 const path = require('path')
-const { execSync } = require('child_process')
 const { ConfigLoader } = require('./vscode/configLoader')
 const { StateManager } = require('./vscode/stateManager')
 const { PreviewManager } = require('./vscode/previewManager')
 const { PreviewViewProvider, VIEW_ID: PREVIEW_VIEW_ID } = require('./vscode/previewView')
 const { ExportForm } = require('./vscode/exportForm')
 const { ReleaseForm } = require('./vscode/releaseForm')
-const { NOT_CONFIGURED_MSG, pickCommit, pickVersions } = require('./vscode/helpers')
+const { NOT_CONFIGURED_MSG, pickCommit, pickVersions, resolveGitRef } = require('./vscode/helpers')
 const { getActiveDiff, UNKNOWN: DIFF_UNKNOWN } = require('./vscode/diffEditorFollower')
 const { getRepoRoot, createCommitResolver, cleanupDiagramCache } = require('../lib')
 
@@ -551,8 +550,15 @@ function activate(context) {
         return
       }
 
-      const baselineCommit = await pickCommit(repoRoot, 'Select baseline commit for change tracking')
-      if (!baselineCommit) return
+      const picked = await pickCommit(repoRoot, 'Select baseline commit for change tracking')
+      if (!picked) return
+      // Typed refs are resolved to the commit hash (no shell; the hash names the cache folder)
+      const resolved = resolveGitRef(repoRoot, picked)
+      if (!resolved) {
+        vscode.window.showErrorMessage(`Invalid commit reference: ${picked}`)
+        return
+      }
+      const baselineCommit = resolved.ref
       // The manual choice wins over a git diff that is currently shown (and stays after it)
       previewMgr.prepareManualTrackingChange()
 
@@ -568,8 +574,7 @@ function activate(context) {
               state.panel.webview.asWebviewUri(vscode.Uri.file(resolver.getAbsPath(absPath))).toString()
           }
 
-          let shortHash
-          try { shortHash = execSync(`git rev-parse --short ${baselineCommit}`, { cwd: repoRoot, encoding: 'utf8' }).trim() } catch (e) { shortHash = baselineCommit.substring(0, 7) }
+          const shortHash = resolved.shortHash
 
           state.changeTrackingCommit = baselineCommit
           state.changeTrackingRepoRoot = repoRoot
@@ -733,14 +738,9 @@ function activate(context) {
           vscode.window.showErrorMessage(`Failed to update position: ${e.message}`)
         }
       } else {
-        // Called from command palette - show picker
-        await reconfirmCommentPosition(commentMgr, decorationMgr, config)
+        // Called from the Command Palette (no comment): check the positions of all comments
+        await validateCommentPositions(commentMgr, decorationMgr, config)
       }
-    }),
-
-    // Legacy command name for backward compatibility
-    vscode.commands.registerCommand('specpress.reconfirmCommentPosition', async (comment, specRoot) => {
-      vscode.window.showWarningMessage('This command has been removed. Use "Set Anchor Position" button in the comment detail view or "Validate Comment Positions" for batch updates.')
     }),
 
     vscode.commands.registerCommand('specpress.handleCommentClick', async (uri, lineNum) => {
@@ -817,6 +817,9 @@ function activate(context) {
     }),
 
     vscode.commands.registerCommand('specpress.showCommentFromHover', async (commentId, specRoot) => {
+      // Arguments come from a command link in the hover: a comment file of a spec root
+      if (typeof commentId !== 'string' || path.basename(commentId) !== commentId
+        || !config.resolveSpecRoots().some(r => path.resolve(r) === path.resolve(String(specRoot || '')))) return
       // Find the comment by ID
       const commentFolder = commentMgr.getCommentFolder(specRoot)
       const commentPath = path.join(commentFolder, commentId)

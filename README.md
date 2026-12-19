@@ -10,7 +10,7 @@ The extension is a thin VS Code integration layer on top of the [SpecPress libra
 
 - **Live preview** - Live preview of the currently edited Markdown- or ASN.1 file with real time updates and synchronized scrolling.
 - **Multiple File Preview** - Shows a concatenated live preview of all selected files and/or folders in the VSC explorer pane.
-- **HTML Export** - Export current preview or the selected files/folders to a standalone HTML file with a media directory containing all images. Supports exporting from local files or from any git commit/branch/tag. Supports exporting a tracked-changes HTML diff between two versions.
+- **HTML Export** - Export the entire specification or the selected files/folders to a standalone HTML file with all images embedded. Supports exporting from local files or from any git commit/branch/tag. Supports exporting a tracked-changes HTML diff between two versions.
 - **DOCX Export** - Exports the selected files/folders as a DOCX document in 3GPP style including appropriate style settings. Supports exporting from local files or from any git commit/branch/tag.
 - **DOCX DIFF** - Generates tracked-changes comparisons between 2-5 versions (commits or local files) with proper author attribution. See [detailed DOCX DIFF documentation](documentation/DOCX-DIFF.md).
 - **Check Linked Files** - Checks that all images, JsonTable files and other files linked from the selected markdown files exist (Explorer context menu "SpecPress: Check Linked Files"; problems are listed in the Problems panel). The check also runs at the start of every HTML or DOCX export and asks whether to export anyway if linked files are missing.
@@ -56,8 +56,8 @@ npm run release
 
 Requires Node.js 20 or higher. `npm run release` is interactive and performs the following steps:
 
-1. Checks the version in [package.json](package.json). If `vsix/specpressext-<version>.vsix` already exists, it asks whether to overwrite it or to use a new version number (e.g. 0.7.13 → 0.7.14).
-2. Checks [CHANGELOG.md](CHANGELOG.md): the `Unreleased` section must be empty or absent, and a section for the version (e.g. `## [0.7.14] - 2026-12-17`) must exist. It then asks whether the CHANGELOG is up to date; the default answer (Enter) is *yes* if both checks pass and *no* otherwise.
+1. Checks the version in [package.json](package.json). If `vsix/specpressext-<version>.vsix` already exists, it asks whether to overwrite it or to use a new version number (e.g. 0.9.0 → 0.9.1).
+2. Checks [CHANGELOG.md](CHANGELOG.md): the `Unreleased` section must be empty or absent, and a section for the version (e.g. `## [0.9.1] - 2026-12-17`) must exist. It then asks whether the CHANGELOG is up to date; the default answer (Enter) is *yes* if both checks pass and *no* otherwise.
 3. Lists outdated dependencies (nothing is upgraded, the versions are pinned), runs `npm audit` and `npm audit fix` (non-breaking fixes only).
 4. Runs the full test suite (`npm test`) — aborts if any test fails.
 5. Packages the extension into `vsix/specpressext-<version>.vsix`.
@@ -96,22 +96,21 @@ The following settings can be configured in VS-Code's workspace or user settings
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `specpress.specificationRootPath` | string or string[] | `"specification"` | (*mandatory*) Path(s) to the specification root folder(s), relative to workspace root or absolute. Set it to `"."` if your specification root is equal to your workspace root. |
+| `specpress.specificationRootPath` | string or string[] | `""` | (*mandatory*) Path(s) to the specification root folder(s), relative to workspace root or absolute, e.g. `"specification"`. Set it to `"."` if your specification root is equal to your workspace root. |
 | `specpress.deriveSectionNumbers` | boolean | `false` | Enable automatic section number derivation from folder/file hierarchy. |
 | `specpress.frontPageData` | string | `""` | Path to a JSON file with front page placeholder values, relative to workspace root. |
-| `specpress.defaultExportFolder` | string | `"export"` | Default folder for HTML and DOCX export dialogs. Relative to workspace root or absolute. Overridden by the last chosen folder during the session. |
-| `specpress.multiPagePreviewDefaultPath` | string | `""` | Default path for the "Restore Multi-File Preview" command (Ctrl+Shift+M). Relative paths are resolved from the workspace root. |
-| `specpress.commentFolder` | string | `"comments"` | Folder for comment files. Required for commenting feature. Relative paths are resolved from spec root parent (e.g., `"comments"` creates a sibling folder). |
+| `specpress.defaultExportFolder` | string | `""` | Default folder for HTML and DOCX export dialogs. Relative to workspace root or absolute. Overridden by the last chosen folder during the session. Example: `"export"`. |
+| `specpress.multiPagePreviewDefaultPath` | string | `""` | Default path for "SpecPress: Show multi-page preview" (`Ctrl+Shift+M`) as long as no multi-page preview has been started in the workspace. Relative paths are resolved from the workspace root. |
+| `specpress.commentFolder` | string | `""` | Folder for comment files. Required for commenting feature. Relative paths are resolved from spec root parent (e.g., `"comments"` creates a sibling folder). |
 | `specpress.userId` | string | `""` | User ID for comments (no spaces, lowercase recommended). |
 | `specpress.userName` | string | `""` | Display name for comments. |
-| `specpress.renderers` | object | `{}` | Custom HTML renderers for markdown elements (advanced). |
+| `specpress.renderers` | object | `{}` | Custom HTML renderers for markdown elements (advanced). They are JavaScript run by the extension, so they are read from the user settings only; values in workspace settings are ignored. |
 | `specpress.cssFile` | string | SpecPress default | Path to a custom CSS file for HTML preview and export, relative to workspace root. It is recommended not to set this parameter and rather rely on the default CSS provided with the SpecPressExtension. |
 | `specpress.mermaidConfigFile` | string | SpecPress default | Path to a mermaid configuration JSON file, relative to workspace root. It is recommended not to set this parameter and rather rely on the default configuration provided with the SpecPressExtension. |
-| `specpress.mscgenConfigFile` | string | SpecPress default | Path to an MSC-Gen configuration JSON file, relative to workspace root. It is recommended not to set this parameter and rather rely on the default configuration provided with the SpecPressExtension. |
 | `specpress.enableDebugLogging` | boolean | `false` | Enable debug logging to temp file for troubleshooting. Useful when running in Extension Development Host. |
 | `specpress.followDiffEditor` | boolean | `true` | When a git diff of a specification file is shown (e.g. "Open Changes", Timeline), the preview shows the same two versions: working copy vs. a commit as live preview with change tracking against that commit, commit vs. commit as static comparison of this file. Leaving the diff restores the previous change tracking. |
 | `specpress.tdocPattern` | string | `""` | Regex pattern for TDoc Number validation. When set, overrides the default 3GPP pattern from the schema. Use to allow non-standard patterns (e.g. `^6GSM-[0-9]{6}$`) or restrict to a specific working group (e.g. `^R2-[0-9]{7}$`). |
-| `specpress.bandCombinationFolder` | string | `""` | Path to the folder containing RAN4 band combination JSON files (CA_*.json, DC_*.json, n*.json). Relative to workspace root or absolute. Required for the Band Combinations side pane. |
+| `specpress.bandCombinationFolder` | string | `""` | Path to the root of the TS 38.101 data repository (containing `common/`, `ts-38.101-1/`, … with the `CA_*.json`, `DC_*.json` and `n*.json` files). Relative to workspace root or absolute. Required for the Band Combinations side pane. |
 
 ## 1.5 Usage
 
@@ -184,9 +183,9 @@ HTML and DOCX exports are configured in the **Export** form of the SpecPress Pre
 - **File name** — proposed with a timestamp and the version(s) (CR file name for a DIFF with CR cover page); edit it, or *↻* for the proposal again.
 - **Export** — runs the export. Missing linked files (images, JsonTables) are reported first, as before.
 
-#### HTML export
+#### 1.5.4.1 HTML export
 
-The function converts and exports the concatenated files including an embedded CSS. It creates a `media/` directory next to the HTML file containing all images used in the document. For git-sourced exports, images are read directly from the git commit. With a revision, it produces a tracked-changes HTML diff with insertions and deletions highlighted inline.
+The function converts and exports the concatenated files including an embedded CSS. All images are embedded in the HTML file (as base64 data), so it is a single self-contained file. For git-sourced exports, images are read directly from the git commit. With a revision, it produces a tracked-changes HTML diff with insertions and deletions highlighted inline.
 
 The HTML file can be shared and opened in a browser.
 
@@ -225,10 +224,8 @@ Placeholders ("=== unmodified sections omitted ===") are inserted automatically 
 
 **Key Features:**
 - Compare 2-5 versions in a single operation
-- Each version transition gets its own author name
-- Smart author defaults from commit messages
+- Each version transition gets its own author name (default *Rev1*, *Rev2*, …, the tag of a tagged version, or *A* for hash and commit message)
 - CR-based filename generation when available
-- Press Enter on "None" from 3rd version onwards to finish early
 
 For detailed documentation including version selection, author naming, filename generation, testing, and troubleshooting, see [DOCX DIFF documentation](documentation/DOCX-DIFF.md).
 
@@ -321,11 +318,7 @@ msc { ... }
 
 Rendering requires the [msc-generator](https://gitlab.com/msc-generator/msc-generator) CLI tool to be installed. If it is not found, a warning is shown before export and diagrams are skipped with a placeholder.
 
-Diagram style defaults (hscale, defstyle) can be configured via `specpress.mscgenConfigFile`. If not set, the built-in defaults from the specpress library are used.
-
-| Setting | Type | Default | Description |
-| --- | --- | --- | --- |
-| `specpress.mscgenConfigFile` | string | SpecPress default | Path to an MSC-Gen configuration JSON file, relative to workspace root. |
+The diagram style defaults (hscale, defstyle) are the built-in defaults of the specpress library (`lib/css/mscgen-config.json`). The CLI tools accept another configuration with `--mscgen-config <file>`.
 
 ### 1.5.12 Band Combinations
 
@@ -400,7 +393,7 @@ npm run test:quick
 The tests are organized as follows:
 
 - `test/lib/` — library tests: conversion (markdown-to-HTML, markdown-to-DOCX, section numbering, ASN.1, etc.), RAN4 band combinations, and end-to-end export tests (skipped by `npm run test:quick`).
-- `test/vscode/` — extension tests: ConfigLoader, StateManager, JsonTable editor logic, Band Combinations functionality, etc.
+- `test/vscode/` — extension tests with a mocked `vscode` module (ConfigLoader, StateManager, preview view, export form, outline, JsonTable editor, commenting, Band Combinations, webview security, etc.).
 - `test/scripts/` — tests of the release script helpers.
 
 ### 1.6.4 Architecture principles
@@ -416,8 +409,9 @@ Key patterns:
 - **ConfigLoader** — centralized settings access with caching; invalidated on `onDidChangeConfiguration`, re-reads lazily.
 - **StateManager** — single object for all runtime state; no scattered module-level variables.
 - **Command isolation** — each command handler is a self-contained async function in its own file under `src/vscode/`, receiving `state`, `config`, and `context` as parameters.
-- **Singleton panel** — reuse the existing webview panel; clean up on disposal.
+- **Single preview** — one preview webview (the SpecPress Preview view in the secondary side bar); clean up on disposal.
 - **Lifecycle management** — tie listener disposal to panel disposal; push all disposables to `context.subscriptions`.
+- **Webview security** — every webview gets a Content-Security-Policy via `withCsp()` (`src/vscode/webviewUtils.js`); the extension's own scripts are written as `<script nonce="${NONCE}">`, no inline event handlers, and values inserted into HTML are escaped with `escapeHtml`.
 
 ### 1.6.5 Coding style
 

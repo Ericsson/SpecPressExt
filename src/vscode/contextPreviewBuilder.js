@@ -14,7 +14,7 @@ function buildFileContext(config, currentFilePath) {
   const specRoot = config.getSpecRootForFile(currentFilePath)
   if (!specRoot) return { files: [currentFilePath], currentIndex: 0 }
 
-  const allFiles = collectFiles([specRoot]).filter(f => f.endsWith('.md') || f.endsWith('.markdown') || f.endsWith('.asn'))
+  const allFiles = collectFiles([specRoot])
   const currentIndex = allFiles.findIndex(f => path.normalize(f) === path.normalize(currentFilePath))
 
   if (currentIndex === -1) return { files: [currentFilePath], currentIndex: 0 }

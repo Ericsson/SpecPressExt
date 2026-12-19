@@ -1,6 +1,7 @@
 const vscode = require('vscode')
 const path = require('path')
 const { buildMermaidPageScript } = require('../../lib')
+const { NONCE, withCsp } = require('./webviewUtils')
 
 /**
  * Renders mermaid diagrams via a hidden VS Code webview panel.
@@ -30,21 +31,24 @@ function renderMermaidViaWebview(codes, mermaidConfig, mermaidBundlePath) {
       vscode.window.showTextDocument(previousEditor.document, previousEditor.viewColumn, false)
     }
 
-    const pageScript = buildMermaidPageScript(codes, config)
+    // The page script imports mermaid from the CDN as an ES module; here the local bundle
+    // (loaded by the first script element) provides the global `mermaid` instead, and the
+    // import declaration would be a syntax error inside the async function.
+    const pageScript = buildMermaidPageScript(codes, config).replace(/^import mermaid from [^;]*;\n/, '')
     const mermaidUri = panel.webview.asWebviewUri(vscode.Uri.file(mermaidBundlePath))
 
-    panel.webview.html = `<!DOCTYPE html>
+    panel.webview.html = withCsp(`<!DOCTYPE html>
 <html><head>
-<script src="${mermaidUri}"></script>
+<script nonce="${NONCE}" src="${mermaidUri}"></script>
 </head><body>
-<script>
+<script nonce="${NONCE}">
 const vscodeApi = acquireVsCodeApi();
 (async () => {
 ${pageScript}
 vscodeApi.postMessage({ type: 'mermaidResults', results });
 })();
 </script>
-</body></html>`
+</body></html>`, panel.webview)
 
     const timeout = setTimeout(() => {
       panel.dispose()
@@ -52,7 +56,7 @@ vscodeApi.postMessage({ type: 'mermaidResults', results });
     }, 30000)
 
     panel.webview.onDidReceiveMessage(msg => {
-      if (msg.type === 'mermaidResults') {
+      if (msg && msg.type === 'mermaidResults' && Array.isArray(msg.results)) {
         clearTimeout(timeout)
         panel.dispose()
         resolve(msg.results.map(r => r && typeof r === 'object'

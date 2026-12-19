@@ -1,4 +1,5 @@
 const vscode = require('vscode')
+const { NONCE, withCsp } = require('../webviewUtils')
 const path = require('path')
 const fs = require('fs')
 
@@ -23,30 +24,7 @@ class BcPreviewManager {
     await vscode.window.showTextDocument(doc, vscode.ViewColumn.One)
 
     if (!this.panel) {
-      const resourceRoot = path.dirname(filePath)
-      this.panel = vscode.window.createWebviewPanel(
-        'specpressBcPreview',
-        'BC Preview',
-        vscode.ViewColumn.Two,
-        {
-          enableScripts: true,
-          retainContextWhenHidden: true,
-          localResourceRoots: [vscode.Uri.file(resourceRoot)]
-        }
-      )
-
-      this.panel.onDidDispose(() => {
-        this.panel = null
-        this.currentFilePath = null
-        this.disposeListeners()
-      })
-
-      // Handle messages from webview
-      this.panel.webview.onDidReceiveMessage(async message => {
-        if (message.command === 'openRef') {
-          await this.openReferencedFile(message.ref, message.bcs)
-        }
-      })
+      this.createPanel()
     } else {
       this.panel.reveal(vscode.ViewColumn.Two)
     }
@@ -62,28 +40,45 @@ class BcPreviewManager {
     this.currentFilePath = null
 
     if (!this.panel) {
-      this.panel = vscode.window.createWebviewPanel(
-        'specpressBcPreview',
-        'BC Preview',
-        vscode.ViewColumn.Two,
-        {
-          enableScripts: true,
-          retainContextWhenHidden: true
-        }
-      )
-
-      this.panel.onDidDispose(() => {
-        this.panel = null
-        this.currentFilePath = null
-        this.multiMode = false
-        this.multiBcFiles = []
-        this.disposeListeners()
-      })
+      this.createPanel()
     } else {
       this.panel.reveal(vscode.ViewColumn.Two)
     }
 
     await this.updateMultiPreview()
+  }
+
+  /**
+   * Creates the preview panel, used for single and multiple BCs (the panel is reused when
+   * switching between them, so both need the same message handler). The previews are
+   * rendered HTML without local resources.
+   */
+  createPanel() {
+    this.panel = vscode.window.createWebviewPanel(
+      'specpressBcPreview',
+      'BC Preview',
+      vscode.ViewColumn.Two,
+      {
+        enableScripts: true,
+        retainContextWhenHidden: true,
+        localResourceRoots: []
+      }
+    )
+
+    this.panel.onDidDispose(() => {
+      this.panel = null
+      this.currentFilePath = null
+      this.multiMode = false
+      this.multiBcFiles = []
+      this.disposeListeners()
+    })
+
+    // Links to referenced BCs in the preview
+    this.panel.webview.onDidReceiveMessage(async message => {
+      if (message && message.command === 'openRef' && typeof message.ref === 'string') {
+        await this.openReferencedFile(message.ref, message.bcs)
+      }
+    })
   }
 
   async updatePreview(filePath) {
@@ -97,9 +92,9 @@ class BcPreviewManager {
 
       // Use 38.101 validator to render HTML (without header)
       const html = await this.renderBcAsHtml(data, path.basename(filePath), false)
-      this.panel.webview.html = html
+      this.panel.webview.html = withCsp(html, this.panel.webview)
     } catch (e) {
-      this.panel.webview.html = this.buildErrorHtml(e.message)
+      this.panel.webview.html = withCsp(this.buildErrorHtml(e.message), this.panel.webview)
     }
   }
 
@@ -109,9 +104,9 @@ class BcPreviewManager {
     try {
       this.panel.title = `BC Preview (${this.multiBcFiles.length} entries)`
       const html = await this.renderMultiBcAsHtml(this.multiBcFiles)
-      this.panel.webview.html = html
+      this.panel.webview.html = withCsp(html, this.panel.webview)
     } catch (e) {
-      this.panel.webview.html = this.buildErrorHtml(e.message)
+      this.panel.webview.html = withCsp(this.buildErrorHtml(e.message), this.panel.webview)
     }
   }
 
@@ -284,7 +279,7 @@ class BcPreviewManager {
 <body>
   <h1>${this.escapeHtml(title)}</h1>
   ${tableHtml}
-  <script>
+  <script nonce="${NONCE}">
     const vscode = acquireVsCodeApi();
     document.addEventListener('click', (e) => {
       if (e.target.classList.contains('bc-ref-link')) {

@@ -1,8 +1,8 @@
 const vscode = require('vscode')
 const path = require('path')
 const fs = require('fs')
-const { getToolbarCss, getToolbarScript } = require('../markdownEditorToolbar')
 const { statusHtml, STATUS } = require('./commentStyles')
+const { NONCE, withCsp, escapeHtml } = require('../webviewUtils')
 
 /**
  * Webview provider for comment details in the sidebar
@@ -91,11 +91,8 @@ class CommentDetailViewProvider {
   updateView() {
     if (!this._view) return
 
-    if (!this.currentComment) {
-      this._view.webview.html = this.getEmptyStateHtml()
-    } else {
-      this._view.webview.html = this.getCommentHtml(this.currentComment)
-    }
+    const html = this.currentComment ? this.getCommentHtml(this.currentComment) : this.getEmptyStateHtml()
+    this._view.webview.html = withCsp(html, this._view.webview)
   }
 
   async saveCommentEdit(commentId, newText) {
@@ -260,6 +257,9 @@ class CommentDetailViewProvider {
 
   async openCommentJsonById(commentId) {
     if (!this.currentSpecRoot) return
+    // Only comments that exist (the ID comes from the webview)
+    const known = this.commentManager.getAllComments(this.currentSpecRoot).some(c => c.commentId === commentId)
+    if (!known || path.basename(String(commentId)) !== commentId) return
 
     try {
       const commentPath = path.join(
@@ -378,6 +378,7 @@ class CommentDetailViewProvider {
     }
 
     // Build HTML for parent comment
+    const id = escapeHtml(comment.commentId)
     let html = `<!DOCTYPE html>
 <html>
 <head>
@@ -517,12 +518,12 @@ class CommentDetailViewProvider {
     📍 Line ${comment.lineNumber + 1}, Col ${comment.columnNumber !== undefined ? comment.columnNumber : 0} — <code>${this.escapeHtml(contextSnippet)}</code>
     <div class="location-buttons">
       ${comment.resolved ? `
-        <button onclick="resolveComment('${comment.commentId}', false)">🔄 Unresolve</button>
+        <button data-action="resolve" data-resolved="false" data-id="${id}">🔄 Unresolve</button>
       ` : `
-        <button class="primary" onclick="resolveComment('${comment.commentId}', true)">✅ Resolve</button>
+        <button class="primary" data-action="resolve" data-resolved="true" data-id="${id}">✅ Resolve</button>
       `}
-      <button onclick="replyToComment('${comment.commentId}')">↩️ Reply</button>
-      <button onclick="setAnchor('${comment.commentId}')">📍 Set Anchor Position</button>
+      <button data-action="reply" data-id="${id}">↩️ Reply</button>
+      <button data-action="setAnchor" data-id="${id}">📍 Set Anchor Position</button>
     </div>
   </div>
 `
@@ -534,8 +535,22 @@ class CommentDetailViewProvider {
     html += this.renderReplies(replies, md, 1, allComments)
 
     html += `
-  <script>
+  <script nonce="${NONCE}">
     const vscode = acquireVsCodeApi();
+
+    // Buttons carry their action and comment in data attributes (no inline handlers: CSP)
+    document.addEventListener('click', function(e) {
+      const b = e.target.closest('button[data-action]');
+      if (!b) return;
+      const id = b.dataset.id;
+      switch (b.dataset.action) {
+        case 'resolve': resolveComment(id, b.dataset.resolved === 'true'); break;
+        case 'reply': replyToComment(id); break;
+        case 'setAnchor': setAnchor(id); break;
+        case 'openJson': openJson(id); break;
+        case 'delete': deleteComment(id); break;
+      }
+    });
     let editingCommentId = null;
     let originalText = '';
     
@@ -550,6 +565,10 @@ class CommentDetailViewProvider {
       });
     });
     
+    function blockOf(commentId) {
+      return Array.from(document.querySelectorAll('[data-comment-id]')).find(function(el) { return el.dataset.commentId === commentId; });
+    }
+
     function resolveComment(commentId, resolved) {
       vscode.postMessage({ type: 'resolve', commentId, resolved });
     }
@@ -576,7 +595,7 @@ class CommentDetailViewProvider {
       editingCommentId = commentId;
       const contentDiv = document.getElementById('content-' + commentId);
       const buttonsDiv = document.getElementById('buttons-' + commentId);
-      const block = document.querySelector('[data-comment-id="' + commentId + '"]');
+      const block = blockOf(commentId);
       
       // Store original HTML for restoration
       block.setAttribute('data-rendered-html', contentDiv.innerHTML);
@@ -673,7 +692,7 @@ class CommentDetailViewProvider {
     function restoreView(commentId) {
       const contentDiv = document.getElementById('content-' + commentId);
       const buttonsDiv = document.getElementById('buttons-' + commentId);
-      const block = document.querySelector('[data-comment-id="' + commentId + '"]');
+      const block = blockOf(commentId);
       
       if (!contentDiv || !buttonsDiv || !block) return;
       
@@ -743,36 +762,33 @@ class CommentDetailViewProvider {
     const renderedText = md.render(comment.commentText)
     const marginLeft = depth * 20
     const escapedForAttr = this.escapeForAttribute(comment.commentText)
+    const id = escapeHtml(comment.commentId)
 
     return `
-  <div class="comment-block${cssClass}" style="margin-left: ${marginLeft}px;" data-comment-id="${comment.commentId}" data-original-text="${escapedForAttr}">
+  <div class="comment-block${cssClass}" style="margin-left: ${marginLeft}px;" data-comment-id="${id}" data-original-text="${escapedForAttr}">
     <div class="comment-header">
-      ${!isReply ? `<span class="status-icon">${resolvedIcon}</span> ` : ''}<strong>${comment.authorName}</strong> — ${createdDate}
+      ${!isReply ? `<span class="status-icon">${resolvedIcon}</span> ` : ''}<strong>${escapeHtml(comment.authorName)}</strong> — ${createdDate}
     </div>
-    <div class="comment-content" id="content-${comment.commentId}" title="Double-click to edit">
+    <div class="comment-content" id="content-${id}" title="Double-click to edit">
       ${renderedText}
     </div>
-    <div class="buttons" id="buttons-${comment.commentId}">
-      <button onclick="replyToComment('${comment.commentId}')">↩️ Reply</button>
-      <button onclick="openJson('${comment.commentId}')">📄 JSON</button>
-      ${!hasReplies ? `<button onclick="deleteComment('${comment.commentId}')">🗑️ Delete</button>` : ''}
+    <div class="buttons" id="buttons-${id}">
+      <button data-action="reply" data-id="${id}">↩️ Reply</button>
+      <button data-action="openJson" data-id="${id}">📄 JSON</button>
+      ${!hasReplies ? `<button data-action="delete" data-id="${id}">🗑️ Delete</button>` : ''}
     </div>
   </div>
 `
   }
 
   escapeHtml(text) {
-    return text
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#039;')
+    return escapeHtml(text)
   }
 
   escapeForAttribute(text) {
-    return text
+    return String(text || '')
       .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#039;')
       .replace(/\n/g, '&#10;')

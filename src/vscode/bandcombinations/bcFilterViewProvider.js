@@ -1,4 +1,5 @@
 const vscode = require('vscode')
+const { NONCE, withCsp } = require('../webviewUtils')
 
 class BcFilterViewProvider {
   constructor(bcTreeProvider) {
@@ -12,8 +13,7 @@ class BcFilterViewProvider {
       enableScripts: true
     }
 
-    webviewView.webview.html = this.getHtmlContent()
-
+    webviewView.webview.html = withCsp(this.getHtmlContent(), webviewView.webview)
     webviewView.webview.onDidReceiveMessage(message => {
       switch (message.command) {
         case 'filter':
@@ -42,7 +42,7 @@ class BcFilterViewProvider {
           break
         case 'clear':
           this.bcTreeProvider.setFilters('', [], 'atLeast', '', 'exactly', [], false, [], [], '', 'exactly')
-          webviewView.webview.html = this.getHtmlContent()
+          webviewView.webview.html = withCsp(this.getHtmlContent(), webviewView.webview)
           break
         case 'toggleType':
           this.bcTreeProvider.setTypeFilters(
@@ -345,7 +345,7 @@ class BcFilterViewProvider {
     <button id="actionClearBtn" class="secondary">Clear</button>
   </div>
 
-  <script>
+  <script nonce="${NONCE}">
     const vscode = acquireVsCodeApi();
 
     const filterBcIdInput = document.getElementById('filterBcId');

@@ -35,9 +35,16 @@ class ConfigLoader {
     return vscode.workspace.getConfiguration('specpress')
   }
 
-  /** @returns {Object} Custom renderers map. */
+  /**
+   * Custom renderers map. Only the user settings count: the renderers are JavaScript that
+   * runs in the extension host, so values from workspace settings (a cloned repository)
+   * are ignored.
+   * @returns {Object}
+   */
   get customRenderers() {
-    return this.raw.get('renderers', {})
+    const inspected = this.raw.inspect ? this.raw.inspect('renderers') : null
+    const value = inspected ? inspected.globalValue : undefined
+    return value && typeof value === 'object' ? value : {}
   }
 
   /** @returns {boolean} Whether section number derivation is enabled. */

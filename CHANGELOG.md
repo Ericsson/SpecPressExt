@@ -5,6 +5,30 @@ All notable changes to the SpecPress Extension for VS Code will be documented in
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+
+- **Webviews accept only the extension's own scripts** — The preview, the comment, filter and band combination views, the JsonTable editor and the mermaid renderer now have a Content-Security-Policy: scripts need a nonce that only the extension's own script elements carry. Scripts and inline event handlers in rendered content (raw HTML in markdown, JSON tables, comments) no longer run. The comment detail view no longer uses inline `onclick` handlers.
+- **Comment hovers can no longer run arbitrary commands** — The hover of a commented line showed the comment text as trusted markdown, so a `command:` link in a (shared) comment file could run any VS Code command when clicked. Only the command that opens the comment in the side bar is allowed now; author names are escaped.
+- **Git references are no longer passed to a shell** — A commit reference typed into the version picker (change tracking, exports) was inserted into a shell command. References are now resolved with `git rev-parse --verify` without a shell; references starting with `-` are rejected. Word and the file manager are started without a shell, too.
+- **Commit cache folders are always named after the commit hash** — The commit unpacked for change tracking, exports and the link check was stored in a temp folder named after the typed reference, and that folder is deleted when incomplete: a reference such as `..` could have deleted the system's temp folder. The reference is now resolved to its hash first (via specpress `createCommitResolver`), and only a folder named after a commit hash is deleted.
+- **Values inserted into HTML are escaped** (via specpress `escapeHtml`) — table of contents entries, the code of mermaid/MSC-Gen diagrams and JsonTable fences that cannot be rendered, the source file attribute of ASN.1 blocks, the CR cover page fields TDoc Number, Specification, Current version, Date, Category and Release, the front page values, the CR revision in the change history, and author names and comment IDs in the comment view. JsonTable column alignments other than `left`, `center` and `right` are ignored.
+- **JsonTable editor** — Cells no longer render raw HTML, and messages from the editor's webview are checked (row and column indices, column keys such as `__proto__` are rejected).
+- **`specpress.renderers` only from the user settings** — The custom renderers are JavaScript run in the extension host; values from workspace settings (e.g. a cloned repository's `.vscode/settings.json`) are ignored now.
+- **Comment links are checked** — "Show comment" from a hover and "JSON" in the comment view only open comment files of the configured specification roots.
+
+### Fixed
+
+- **Mermaid diagrams containing the word "PORT" were not rendered** (headless browser, CLI and preview): the result was posted to a wrong address and the rendering timed out after 55 s. Text such as `</script>` in a diagram no longer breaks the rendering page either.
+- **Mermaid rendering in VS Code for DOCX exports did not work** — The webview renderer, used for diagrams that are not cached yet, failed with a syntax error (an ES module import inside a function), so such diagrams were exported as source code. It now uses the local mermaid bundle.
+- **"Set Comment Anchor" from the Command Palette failed** (it called a function that no longer exists); it now checks the positions of all comments, like "Validate Comment Positions".
+- **Commands that did nothing were listed in the Command Palette** — "Validate Band Combinations", "Open Validation Log" and "Open Comment JSON" were declared but never implemented as commands (their buttons in the views work as before) and are removed. "Show Comment", "Edit this section" and "Open Band Combination Preview" need a comment, a preview position or a file and are no longer offered in the Command Palette.
+- **ASN.1 highlighting in the preview and HTML export** — `<`, `>` and `&` in ASN.1 code were shown as `&lt;` etc. (the escaped text was highlighted as words), and block comments over several lines produced broken markup. Comments and code are now separated first and escaped piece by piece; code after a block comment on the same line is highlighted, too.
+- **Diagram cache cleanup deleted diagrams of `.markdown` files** — Only `.md` files were scanned for diagrams still in use. All specification file types are now defined in one place (specpress `specFiles.js`).
+- **The DOCX and DOCX DIFF CLIs left their temp directory behind on errors** (`process.exit` skipped the cleanup).
+- **Band combination preview**: links to referenced band combinations did nothing when the preview had been opened for several entries first. The validation view opens only the validation logs it lists.
+
 ## [0.9.0] - 2026-12-17
 
 ### Added

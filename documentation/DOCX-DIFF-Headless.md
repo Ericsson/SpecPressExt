@@ -5,7 +5,7 @@ SpecPress can generate tracked-changes DOCX comparisons from the command line, w
 ## CLI Usage
 
 ```bash
-node lib/cli/docx-diff.js <inputPaths...> --output <file>
+node lib/cli/export-docx-diff.js <inputPaths...> --output <file>
   --base <commit>
   --revisions <commit1> [<commit2> ...]
   [--authors <author1> [<author2> ...]]
@@ -13,8 +13,10 @@ node lib/cli/docx-diff.js <inputPaths...> --output <file>
   [--omitted-markers]
   [--backend auto|word|libreoffice]
   [--mermaid-config <file>]
+  [--mscgen-config <file>]
   [--front-page-data <file>]
   [--cr-cover-page-data <file>]
+  [--show-tdoc-number]
 ```
 
 ### Arguments
@@ -31,7 +33,9 @@ node lib/cli/docx-diff.js <inputPaths...> --output <file>
 | `--backend auto\|word\|libreoffice` | Merge backend. Default: `auto` (tries Word first on Windows, then LibreOffice). |
 | `--mermaid-config <file>` | Path to mermaid configuration JSON. Falls back to built-in default. |
 | `--front-page-data <file>` | Path to front page JSON (used when no CR cover page is provided). |
+| `--mscgen-config <file>` | Path to MSC-Gen configuration JSON. Falls back to built-in default. |
 | `--cr-cover-page-data <file>` | Path to CR cover page JSON file (e.g. `history/CRxxxx.json`). |
+| `--show-tdoc-number` | Show the TDoc Number of the CR cover page data. By default it is left empty, so that the artifacts built for every commit of a CR branch do not all carry the same TDoc number; pass it only for the commit tagged with the TDoc number. |
 
 ### Author Name Derivation
 
@@ -50,7 +54,7 @@ If no `--cr-cover-page-data` is provided (or the file cannot be read), the defau
 ```bash
 BASE=$(git merge-base HEAD origin/main)
 
-node lib/cli/docx-diff.js specification/ \
+node lib/cli/export-docx-diff.js specification/ \
   --output CR0042.docx \
   --base "$BASE" \
   --revisions local \
@@ -64,7 +68,7 @@ Since `--authors` is omitted, the author name is derived from `CRxxxx.json` (e.g
 **Explicit author names with multiple revisions:**
 
 ```bash
-node lib/cli/docx-diff.js specification/ \
+node lib/cli/export-docx-diff.js specification/ \
   --output diff.docx \
   --base HEAD~3 \
   --revisions HEAD~1 HEAD \
@@ -76,7 +80,7 @@ node lib/cli/docx-diff.js specification/ \
 **Use local working copy as revision:**
 
 ```bash
-node lib/cli/docx-diff.js specification/ \
+node lib/cli/export-docx-diff.js specification/ \
   --output diff.docx \
   --base main \
   --revisions local \
@@ -124,36 +128,25 @@ The script can also be invoked directly for testing:
 
 ### GitLab CI Template
 
-Copy `ci_templates/.gitlab-ci-docx-diff.yml` to your specification repository as `.gitlab-ci.yml` and configure the variables:
-
-```yaml
-variables:
-  SPEC_INPUT_DIR: "specification"
-  SPEC_ROOT: "specification"
-  SPEC_NUMBER: "38413"
-  BASE_COMMIT: "HEAD~1"        # or use git merge-base in script
-  REVISION_COMMIT: "HEAD"
-  AUTHOR_NAME: "Latest changes" # or omit to derive from CR data
-  BACKEND: "libreoffice"
-```
+Copy `ci_templates/.gitlab-ci.yml` to the root of your specification repository and set its variables (`SPEC_ROOT`, `SPEC_NUMBER`, `SPECPRESS_REPO`, `SPECPRESS_REF`, `FRONT_PAGE_DATA`, … and the CI/CD variables `CI_PUSH_TOKEN` / `CI_NOTE_TOKEN`). Its `export` job produces the DOCX DIFF with the CR cover page when `history/CRxxxx.json` exists. See [CI Pipeline Integration](SpecPress-library.md#ci-pipeline-integration) for all jobs.
 
 ### CR-Aware Pipeline
 
-For a pipeline that automatically derives the author name and baseline from CR metadata:
+A minimal job of your own that derives the author name from the CR metadata (the template above does more: HTML exports, link check, MR comment):
 
 ```yaml
 docx-diff:
   stage: build
   image: node:20
   before_script:
-    - apt-get update && apt-get install -y --no-install-recommends git libreoffice-writer chromium
+    - apt-get update && apt-get install -y --no-install-recommends git libreoffice-writer python3-uno chromium
     - export CHROME_BIN=$(which chromium)
-    - git clone --depth 1 $SPECPRESS_REPO /tmp/specpress
-    - cd /tmp/specpress && npm ci --production && cd -
+    - git clone --depth 1 --branch $SPECPRESS_REF $SPECPRESS_REPO /tmp/specpress
+    - cd /tmp/specpress && npm ci --omit=dev && cd -
   script:
     - BASE=$(git merge-base HEAD origin/main)
     - >
-      node /tmp/specpress/lib/cli/docx-diff.js
+      node /tmp/specpress/lib/cli/export-docx-diff.js
       specification/
       --output output/diff.docx
       --base "$BASE"
@@ -170,7 +163,7 @@ Since `--authors` is omitted, the author name is derived from `CRxxxx.json` auto
 
 ### CI Prerequisites
 
-- **Node.js 16+** — for the CLI and DOCX generation
+- **Node.js 20+** — for the CLI and DOCX generation
 - **LibreOffice Writer** — `apt install libreoffice-writer` (Debian/Ubuntu)
 - **Chrome/Chromium** — only needed if the spec contains mermaid diagrams
 - **git** — for extracting files from commits

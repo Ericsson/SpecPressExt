@@ -59,7 +59,8 @@ class CommentHoverProvider {
     lines.push('*Click a comment header to view in sidebar*')
 
     const markdown = new vscode.MarkdownString(lines.join('\n'))
-    markdown.isTrusted = true
+    // Comment texts come from shared JSON files: only the command of the comment headers may run
+    markdown.isTrusted = { enabledCommands: ['specpress.showCommentFromHover'] }
     markdown.supportThemeIcons = true
 
     return new vscode.Hover(markdown)
@@ -77,12 +78,12 @@ class CommentHoverProvider {
     
     if (isReply) {
       // Replies don't have status
-      lines.push(`${indent}[**${comment.authorName}** — ${date} ${time}](${commandUri})`)
+      lines.push(`${indent}[**${escapeMarkdown(comment.authorName)}** — ${date} ${time}](${commandUri})`)
     } else {
       // Parent comments have status
       const statusKey = comment._statusKey || (comment.resolved ? 'resolved' : 'unresolved')
       const statusLabel = STATUS[statusKey].label
-      lines.push(`${indent}${statusHoverIcon(statusKey)} [**${statusLabel}** — **${comment.authorName}** — ${date} ${time}](${commandUri})`)
+      lines.push(`${indent}${statusHoverIcon(statusKey)} [**${statusLabel}** — **${escapeMarkdown(comment.authorName)}** — ${date} ${time}](${commandUri})`)
     }
     
     if (comment.updatedAt !== comment.createdAt) {
@@ -110,6 +111,11 @@ class CommentHoverProvider {
       }
     }
   }
+}
+
+/** Escapes markdown syntax in plain text (author names) */
+function escapeMarkdown(text) {
+  return String(text || '').replace(/[\\`*_{}\[\]()#+\-.!|<>~]/g, '\\$&')
 }
 
 module.exports = { CommentHoverProvider }

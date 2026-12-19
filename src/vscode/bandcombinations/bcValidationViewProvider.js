@@ -1,4 +1,5 @@
 const vscode = require('vscode')
+const { NONCE, withCsp } = require('../webviewUtils')
 const fs = require('fs')
 const path = require('path')
 const os = require('os')
@@ -17,13 +18,13 @@ class BcValidationViewProvider {
       localResourceRoots: []
     }
 
-    webviewView.webview.html = this.getHtmlContent()
-
+    webviewView.webview.html = withCsp(this.getHtmlContent(), webviewView.webview)
     webviewView.webview.onDidReceiveMessage(async message => {
       if (message.command === 'validate') {
         await this.runValidation(message.scope, message.skipContent, message.skipSchema)
       } else if (message.command === 'openLog') {
-        await this.openLogFile(message.logPath)
+        // The path comes from the webview: only the validation logs listed there
+        if (this.getRecentLogFiles().some(l => l.path === message.logPath)) await this.openLogFile(message.logPath)
       } else if (message.command === 'refresh') {
         this.updateLogList()
       } else if (message.command === 'ready') {
@@ -354,7 +355,7 @@ class BcValidationViewProvider {
     </div>
   </div>
 
-  <script>
+  <script nonce="${NONCE}">
     const vscode = acquireVsCodeApi();
 
     // Notify extension that webview is ready

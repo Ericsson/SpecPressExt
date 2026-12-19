@@ -1,4 +1,5 @@
 const vscode = require('vscode')
+const { NONCE, withCsp } = require('../webviewUtils')
 
 /**
  * Webview provider for comment filter inputs
@@ -27,7 +28,7 @@ class CommentFilterViewProvider {
 
   updateView() {
     if (!this._view) return
-    this._view.webview.html = this.getHtml()
+    this._view.webview.html = withCsp(this.getHtml(), this._view.webview)
   }
 
   getHtml() {
@@ -94,7 +95,7 @@ class CommentFilterViewProvider {
     <label for="unresolvedOnly">Unresolved only</label>
   </div>
 
-  <script>
+  <script nonce="${NONCE}">
     const vscode = acquireVsCodeApi();
     const filterText = document.getElementById('filterText');
     const filterAuthor = document.getElementById('filterAuthor');

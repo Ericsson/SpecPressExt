@@ -221,7 +221,7 @@ async function run() {
       columns: [{ key: 'a', name: 'A' }],
       rows: [{ a: 'test' }]
     })
-    const m = html.match(/<script>([\s\S]*)<\/script>/)
+    const m = html.match(/<script[^>]*>([\s\S]*)<\/script>/)
     assert.ok(m, 'should have a script tag')
     const preamble = 'const acquireVsCodeApi=()=>({postMessage:()=>{}});const document={getElementById:()=>({}),querySelector:()=>({addEventListener:()=>{}}),querySelectorAll:()=>([]),addEventListener:()=>{}};const window={addEventListener:()=>{}};'
     try {

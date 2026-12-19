@@ -9,10 +9,11 @@ const { resolveRepoRootForSpec } = require('./helpers')
 const { getActiveDiff, resolveDiff, findEditorFor, UNKNOWN } = require('./diffEditorFollower')
 const { initialWindow, slideWindow, makeSizeOf } = require('./contextWindow')
 const { OutlineCache } = require('./outline')
+const { NONCE } = require('./webviewUtils')
 
-/** Load scroll sync script from external file */
+/** Load scroll sync script from external file (nonce: see webviewUtils.js) */
 const scrollSyncScriptPath = path.join(__dirname, 'scrollSync.js')
-const scrollSyncScript = `<script>
+const scrollSyncScript = `<script nonce="${NONCE}">
 ${fs.readFileSync(scrollSyncScriptPath, 'utf8')}
 </script>`
 

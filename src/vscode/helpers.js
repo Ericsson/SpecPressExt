@@ -1,7 +1,7 @@
 const vscode = require('vscode')
 const fs = require('fs')
 const path = require('path')
-const { execSync, execFileSync } = require('child_process')
+const { execFile, execFileSync, spawn } = require('child_process')
 const { getGitLog, getRepoRoot, collectFiles, collectFilesFromCommit, insertOmittedMarkers, findWinword } = require('../../lib')
 
 const NOT_CONFIGURED_MSG = 'SpecPress: specpress.specificationRootPath is not configured. Set it in workspace settings to enable SpecPress features.'
@@ -29,13 +29,12 @@ async function showExportNotification(message, folderPath, filePath) {
     if (winwordPath) buttons.unshift('Open in Word')
   }
   const choice = await vscode.window.showInformationMessage(message, ...buttons)
+  // No shell: paths are passed as arguments
   if (choice === 'Open in Word') {
-    require('child_process').exec(`"${winwordPath}" "${filePath}"`)
+    spawn(winwordPath, [filePath], { detached: true, stdio: 'ignore' }).unref()
   } else if (choice === 'Open Folder') {
-    const { exec } = require('child_process')
-    if (process.platform === 'win32') exec(`explorer "${folderPath}"`)
-    else if (process.platform === 'darwin') exec(`open "${folderPath}"`)
-    else if (process.platform === 'linux') exec(`xdg-open "${folderPath}"`)
+    const cmd = process.platform === 'win32' ? 'explorer' : process.platform === 'darwin' ? 'open' : process.platform === 'linux' ? 'xdg-open' : null
+    if (cmd) execFile(cmd, [folderPath], () => { /* explorer.exe returns 1 even on success */ })
     else vscode.env.openExternal(vscode.Uri.file(folderPath))
   }
 }
@@ -561,17 +560,17 @@ async function pickVersions(repoRoot, basePrompt, comparePrompt, maxVersions = 2
   const basePicked = await pickCommit(repoRoot, basePrompt, { localFilesOption: true })
   if (basePicked === null) return null
 
-  let baseShortHash = null
+  // Typed refs are resolved to the commit hash (no shell, see resolveGitRef)
+  let base = null
   if (basePicked) {
-    try {
-      baseShortHash = execSync(`git rev-parse --short ${basePicked}`, { cwd: repoRoot, encoding: 'utf8' }).trim()
-    } catch (e) {
+    base = resolveGitRef(repoRoot, basePicked)
+    if (!base) {
       vscode.window.showErrorMessage(`Invalid commit reference: ${basePicked}`)
       return null
     }
   }
 
-  const versions = [makeVersion(basePicked || null, baseShortHash)]
+  const versions = [makeVersion(base ? base.ref : null, base ? base.shortHash : null)]
 
   // Step 2+: optional additional versions
   while (versions.length < maxVersions) {
@@ -584,28 +583,26 @@ async function pickVersions(repoRoot, basePrompt, comparePrompt, maxVersions = 2
     if (picked === 'NONE') break
 
     let shortHash = null
-    const commitInput = picked  // '' for local, hash string for commit
+    let subject = ''
+    let commitInput = picked  // '' for local, commit hash otherwise
     if (picked) {
-      try {
-        shortHash = execSync(`git rev-parse --short ${picked}`, { cwd: repoRoot, encoding: 'utf8' }).trim()
-      } catch (e) {
+      const resolved = resolveGitRef(repoRoot, picked)
+      if (!resolved) {
         vscode.window.showErrorMessage(`Invalid commit reference: ${picked}`)
         return null
       }
+      commitInput = resolved.ref
+      shortHash = resolved.shortHash
+      subject = resolved.subject
     }
 
     let authorName = null
     if (askAuthors) {
       let defaultAuthor
       if (shortHash) {
-        try {
-          const msg = execSync(`git log -1 --format=%s ${picked}`, { cwd: repoRoot, encoding: 'utf8' }).trim()
-          const msgSanitized = msg.substring(0, 40)
-            .replace(/[<>:"/\\|?*]/g, '_').replace(/\s+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '')
-          defaultAuthor = `${shortHash}_${msgSanitized}`
-        } catch (e) {
-          defaultAuthor = `Author${versions.length}`
-        }
+        const msgSanitized = subject.substring(0, 40)
+          .replace(/[<>:"/\\|?*]/g, '_').replace(/\s+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '')
+        defaultAuthor = `${shortHash}_${msgSanitized}`
       } else {
         defaultAuthor = `Author${versions.length}`
       }

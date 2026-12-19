@@ -113,7 +113,7 @@ async function bcExportGitDiff(config) {
   const vscode = require('vscode')
   const path = require('path')
   const fs = require('fs')
-  const { execSync } = require('child_process')
+  const { execFileSync } = require('child_process')
 
   const bcFolder = config.raw.get('bandCombinationFolder', '')
   if (!bcFolder) {
@@ -171,14 +171,14 @@ async function bcExportGitDiff(config) {
     let diffOutput
     if (toCommit === '') {
       // Diff against local files
-      diffOutput = execSync(`git diff ${fromCommit}`, {
+      diffOutput = execFileSync('git', ['diff', fromCommit], {
         cwd: selectedRepo,
         encoding: 'utf8',
         maxBuffer: 50 * 1024 * 1024
       })
     } else {
       // Diff between two commits
-      diffOutput = execSync(`git diff ${fromCommit} ${toCommit}`, {
+      diffOutput = execFileSync('git', ['diff', fromCommit, toCommit], {
         cwd: selectedRepo,
         encoding: 'utf8',
         maxBuffer: 50 * 1024 * 1024
@@ -261,11 +261,11 @@ function findGitRepos(rootPath) {
 
 async function pickCommitForDiff(repoRoot, title, includeLocalOption = false) {
   const vscode = require('vscode')
-  const { execSync } = require('child_process')
+  const { execFileSync } = require('child_process')
 
   try {
-    const logOutput = execSync(
-      'git log --all --pretty=format:"%H|%h|%an|%ar|%s" -n 200',
+    const logOutput = execFileSync(
+      'git', ['log', '--all', '--pretty=format:%H|%h|%an|%ar|%s', '-n', '200'],
       { cwd: repoRoot, encoding: 'utf8' }
     )
 

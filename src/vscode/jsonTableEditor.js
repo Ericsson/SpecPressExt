@@ -1,4 +1,5 @@
 const vscode = require('vscode')
+const { NONCE, withCsp } = require('./webviewUtils')
 const path = require('path')
 const fs = require('fs')
 const MarkdownIt = require('markdown-it')
@@ -14,12 +15,20 @@ const { buildSpanMap, normalizeJsonTable, preprocessLatex, useSpecPressMarkdown 
  * markdown content. Supports row/column management, cell merging, and
  * a rich text toolbar.
  */
+const ALIGNMENTS = new Set(['left', 'center', 'right'])
+
+/** A column key that can be used as a property name of the row objects */
+function isSafeKey(key) {
+  return typeof key === 'string' && key !== '' && !['__proto__', 'constructor', 'prototype'].includes(key)
+}
+
 class JsonTableEditorProvider {
   static viewType = 'specpress.jsonTableEditor'
 
   constructor(context) {
     this.context = context
-    this.md = new MarkdownIt({ html: true })
+    // No raw HTML: cell content comes from the JSON file (line breaks: see renderCell)
+    this.md = new MarkdownIt({ html: false })
     const katexEngine = {
       renderToString: (latex, opts) => katex.renderToString(preprocessLatex(latex, opts && opts.displayMode), opts)
     }
@@ -34,9 +43,9 @@ class JsonTableEditorProvider {
     const updateWebview = () => {
       try {
         const data = JSON.parse(document.getText())
-        webviewPanel.webview.html = this.getHtml(data)
+        webviewPanel.webview.html = withCsp(this.getHtml(data), webviewPanel.webview)
       } catch (e) {
-        webviewPanel.webview.html = this.getErrorHtml(e.message)
+        webviewPanel.webview.html = withCsp(this.getErrorHtml(e.message), webviewPanel.webview)
       }
     }
 
@@ -61,6 +70,15 @@ class JsonTableEditorProvider {
   // ── Message handling ────────────────────────────────────────────
 
   async handleMessage(document, msg) {
+    // Messages come from the webview: integer indices, column keys that are safe property names
+    if (!msg || typeof msg !== 'object') return
+    for (const k of ['row', 'from', 'to', 'after']) {
+      if (msg[k] !== undefined && !Number.isInteger(msg[k])) return
+    }
+    for (const k of ['key', 'oldKey', 'newKey']) {
+      if (msg[k] !== undefined && !isSafeKey(msg[k])) return
+    }
+    if (msg.align !== undefined && !ALIGNMENTS.has(msg.align)) return
     const handlers = {
       updateCell: () => this.editData(document, data => {
         if (msg.value === '' || msg.value === undefined) delete data.rows[msg.row][msg.key]
@@ -137,8 +155,11 @@ class JsonTableEditorProvider {
   }
 
   async promptAddColumn(document, afterIndex) {
-    const key = await vscode.window.showInputBox({ prompt: 'Column key (used in row objects)' })
-    if (!key) return
+    const key = await vscode.window.showInputBox({
+      prompt: 'Column key (used in row objects)',
+      validateInput: (v) => (!v || isSafeKey(v)) ? null : 'This name cannot be used as a column key',
+    })
+    if (!key || !isSafeKey(key)) return
     const name = await vscode.window.showInputBox({ prompt: 'Column header name', value: key })
     if (name === undefined) return
     await this.editData(document, data => {
@@ -155,11 +176,11 @@ class JsonTableEditorProvider {
     if (str === '') return '&nbsp;'
     if (str === '^') return '<span class="merge-marker">↑ merge above</span>'
     if (str === '<') return '<span class="merge-marker">← merge left</span>'
-    return this.md.renderInline(str.replace(/\n/g, '<br>'))
+    return str.split('\n').map(line => this.md.renderInline(line)).join('<br>')
   }
 
   escapeAttr(str) {
-    return str.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    return String(str).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   }
 
   getHtml(data) {
@@ -170,22 +191,22 @@ class JsonTableEditorProvider {
 
     const headerCells = columns.map((col, c) => {
       const moa = col.mergeOnAbsence || 'no'
-      return `<th data-col="${c}" data-key="${this.escapeAttr(col.key || '')}" data-name="${this.escapeAttr(col.name || '')}" data-moa="${moa}" draggable="true">
+      return `<th data-col="${c}" data-key="${this.escapeAttr(col.key || '')}" data-name="${this.escapeAttr(col.name || '')}" data-moa="${this.escapeAttr(moa)}" draggable="true">
         <div class="col-header">
           <span class="col-name">${this.escapeAttr(col.name || col.key || '')}</span>
           <span class="col-key">${this.escapeAttr(col.key || '')}</span>
           <div class="col-actions">
-            <select class="align-select" data-key="${col.key}" title="Alignment">
+            <select class="align-select" data-key="${this.escapeAttr(col.key || '')}" title="Alignment">
               <option value="left"${col.align === 'left' || !col.align ? ' selected' : ''}>Left</option>
               <option value="center"${col.align === 'center' ? ' selected' : ''}>Center</option>
               <option value="right"${col.align === 'right' ? ' selected' : ''}>Right</option>
             </select>
-            <select class="moa-select" data-key="${col.key}" title="Merge on absence">
+            <select class="moa-select" data-key="${this.escapeAttr(col.key || '')}" title="Merge on absence">
               <option value="no"${moa === 'no' ? ' selected' : ''}>No merge</option>
               <option value="above"${moa === 'above' ? ' selected' : ''}>Merge \u2191</option>
               <option value="left"${moa === 'left' ? ' selected' : ''}>Merge \u2190</option>
             </select>
-            <button class="icon-btn delete-col-btn" data-key="${col.key}" title="Delete column">×</button>
+            <button class="icon-btn delete-col-btn" data-key="${this.escapeAttr(col.key || '')}" title="Delete column">×</button>
           </div>
         </div>
       </th>`
@@ -205,10 +226,10 @@ class JsonTableEditorProvider {
         const raw = val !== undefined ? String(val) : ''
         const rendered = this.renderCell(val)
         const absent = val === undefined ? ' absent' : ''
-        const align = col.align || 'left'
+        const align = ALIGNMENTS.has(col.align) ? col.align : 'left'
         const rowspanAttr = span && span.rowspan > 1 ? ` rowspan="${span.rowspan}"` : ''
         const colspanAttr = span && span.colspan > 1 ? ` colspan="${span.colspan}"` : ''
-        return `<td class="cell${absent}" style="text-align:${align}"${rowspanAttr}${colspanAttr} data-row="${r}" data-col="${c}" data-key="${col.key}" data-raw="${this.escapeAttr(raw)}" data-absent="${val === undefined}">${rendered}</td>`
+        return `<td class="cell${absent}" style="text-align:${align}"${rowspanAttr}${colspanAttr} data-row="${r}" data-col="${c}" data-key="${this.escapeAttr(col.key || '')}" data-raw="${this.escapeAttr(raw)}" data-absent="${val === undefined}">${rendered}</td>`
       }).join('')
       return `<tr data-row="${r}" draggable="true">${cells}<td class="row-actions">
         <button class="icon-btn delete-row-btn" data-row="${r}" title="Delete row">×</button>
@@ -272,7 +293,7 @@ class JsonTableEditorProvider {
     <tbody>${bodyRows}</tbody>
   </table>
   <div id="contextMenu" class="context-menu" style="display:none;"></div>
-<script>
+<script nonce="${NONCE}">
 const vscode = acquireVsCodeApi();
 const menu = document.getElementById('contextMenu');
 
@@ -580,7 +601,7 @@ function clearDragStyles() {
     return `<!DOCTYPE html>
 <html><body style="font-family: var(--vscode-font-family); padding: 20px; color: var(--vscode-foreground); background: var(--vscode-editor-background);">
   <h3 style="color: var(--vscode-errorForeground);">Invalid JsonTable</h3>
-  <p>${message}</p>
+  <p>${this.escapeAttr(message)}</p>
   <p>Fix the JSON in the text editor and this view will update automatically.</p>
 </body></html>`
   }

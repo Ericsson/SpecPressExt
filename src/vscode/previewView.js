@@ -12,6 +12,7 @@
  * `onDidDispose` and `dispose()` (closes the preview and shows the start page).
  */
 const vscode = require('vscode')
+const { NONCE, withCsp } = require('./webviewUtils')
 
 const VIEW_ID = 'specpressPreview'
 
@@ -76,7 +77,7 @@ class PreviewViewProvider {
       this.view = null
       this._closePanel()
     })
-    if (this.panel && this._lastHtml) view.webview.html = this._lastHtml
+    if (this.panel && this._lastHtml) this._setHtml(this._lastHtml)
     else this.showStartPage()
     const waiters = this._waiters
     this._waiters = []
@@ -112,7 +113,7 @@ class PreviewViewProvider {
         get html() { return provider._lastHtml || '' },
         set html(v) {
           provider._lastHtml = provider._decorate(v)
-          if (provider.view && provider.panel) provider.view.webview.html = provider._lastHtml
+          if (provider.view && provider.panel) provider._setHtml(provider._lastHtml)
         },
         get options() { return provider._options },
         set options(o) {
@@ -210,7 +211,7 @@ class PreviewViewProvider {
     this.view.webview.options = { enableScripts: true, localResourceRoots: [] }
     const exportData = JSON.stringify(this._exportData || null).replace(/</g, '\\u003c')
     const exportPart = configured ? `<div class="sp-start-export">${sectionsHtml()}</div>` : ''
-    this.view.webview.html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><style>
+    this.view.webview.html = withCsp(`<!DOCTYPE html><html><head><meta charset="UTF-8"><style>
       body { font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); padding: 12px; }
       button { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border: none; padding: 6px 14px; cursor: pointer; }
       button:hover { background: var(--vscode-button-hoverBackground); }
@@ -220,13 +221,21 @@ class PreviewViewProvider {
       ${EXPORT_CSS}
       ${RELEASE_CSS}
     </style></head><body>${body}${exportPart}
-    <script>
+    <script nonce="${NONCE}">
       const vscode = window.__spVscode || (window.__spVscode = acquireVsCodeApi());
       const b = document.getElementById('enable');
       if (b) b.addEventListener('click', () => vscode.postMessage({ type: 'spEnablePreview' }));
       window.__spExportInitial = ${exportData};
       window.__spExportStandalone = true;
-    </script>${configured ? `<script>${SECTIONS_SCRIPT}\n${EXPORT_SCRIPT}\n${RELEASE_SCRIPT}</script>` : ''}</body></html>`
+    </script>${configured ? `<script nonce="${NONCE}">${SECTIONS_SCRIPT}\n${EXPORT_SCRIPT}\n${RELEASE_SCRIPT}</script>` : ''}</body></html>`, this.view.webview)
+  }
+
+  /**
+   * Shows a preview document in the view. The CSP allows only the extension's own scripts
+   * (nonce), not scripts in the rendered markdown; images may also come from https: URLs.
+   */
+  _setHtml(html) {
+    if (this.view) this.view.webview.html = withCsp(html, this.view.webview, { remoteImages: true })
   }
 
   /** Adds the fixed header to a preview HTML document. */
@@ -236,7 +245,7 @@ class PreviewViewProvider {
     const exportData = JSON.stringify(this._exportData || null).replace(/</g, '\\u003c')
     const style = `<style>${HEADER_CSS}${OUTLINE_CSS}${SECTIONS_CSS}${EXPORT_CSS}${RELEASE_CSS}</style>`
     const header = HEADER_HTML.replace('<!--SP-EXPORT-->', sectionsHtml()) + OUTLINE_HTML
-    const script = `<script>window.__spHeaderInitial = ${state};\nwindow.__spOutlineInitial = ${outline};\nwindow.__spExportInitial = ${exportData};\nwindow.__spExportExpand = ${this._exportExpanded ? 'true' : 'false'};\n${HEADER_SCRIPT}\n${OUTLINE_SCRIPT}\n${SECTIONS_SCRIPT}\n${EXPORT_SCRIPT}\n${RELEASE_SCRIPT}</script>`
+    const script = `<script nonce="${NONCE}">window.__spHeaderInitial = ${state};\nwindow.__spOutlineInitial = ${outline};\nwindow.__spExportInitial = ${exportData};\nwindow.__spExportExpand = ${this._exportExpanded ? 'true' : 'false'};\n${HEADER_SCRIPT}\n${OUTLINE_SCRIPT}\n${SECTIONS_SCRIPT}\n${EXPORT_SCRIPT}\n${RELEASE_SCRIPT}</script>`
     this._exportExpanded = false
     let out = /<\/head>/i.test(html) ? html.replace(/<\/head>/i, style + '</head>') : style + html
     out = /<body[^>]*>/i.test(out) ? out.replace(/<body[^>]*>/i, m => m + header) : header + out

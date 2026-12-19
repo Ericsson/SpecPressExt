@@ -9,8 +9,8 @@ dist/
 
 .vscode-test/
 
-# Generated DOCX files in test/docx-diff/
-test/docx-diff/*.docx
+# Generated DOCX files in test/lib/docx-diff/
+test/lib/docx-diff/*.docx
 
 # Library test/CLI output
 public/
@@ -18,3 +18,6 @@ output/
 test-output/
 test-scripts/
 *.log
+
+# Local review notes
+TODO.md
