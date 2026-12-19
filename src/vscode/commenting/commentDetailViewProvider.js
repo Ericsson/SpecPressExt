@@ -47,14 +47,8 @@ class CommentDetailViewProvider {
         case 'setAnchor':
           await this.setCommentAnchor(message.commentId)
           break
-        case 'startEdit':
-          // Just refresh to show edit mode - state is managed in webview
-          break
         case 'saveEdit':
           await this.saveCommentEdit(message.commentId, message.newText)
-          break
-        case 'cancelEdit':
-          // No need to refresh - webview handles UI update
           break
       }
     })
@@ -718,16 +712,6 @@ class CommentDetailViewProvider {
       comment: reply,
       replies: this.buildReplyTree(reply.commentId, allComments)
     }))
-  }
-
-  getAllReplies(parentId, allComments) {
-    const result = []
-    const directReplies = allComments.filter(c => c.replyTo === parentId)
-    for (const reply of directReplies) {
-      result.push(reply)
-      result.push(...this.getAllReplies(reply.commentId, allComments))
-    }
-    return result
   }
 
   renderReplies(replyTree, md, depth, allComments) {

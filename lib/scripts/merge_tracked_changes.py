@@ -12,8 +12,6 @@ import sys
 import os
 import subprocess
 import time
-import tempfile
-import shutil
 import zipfile
 
 def to_url(filepath):

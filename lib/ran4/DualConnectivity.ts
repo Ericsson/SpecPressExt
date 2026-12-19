@@ -3,7 +3,7 @@
 import { BaseClass, BaseList, KEYS, UnsupportedKeyException } from "./Utils.js";
 import { logger } from "./Logger.js";
 import { BC_ID } from "./BC_ID.js";
-import { DuplicateUplinkConfigException, MissingBcIdException } from "./BandCombinations.js";
+import { MissingBcIdException } from "./BandCombinations.js";
 import { RAN4JsonEncoder } from "./JsonTools.js";
 import { HtmlTable } from "./HtmlTable.js";
 import * as path from "node:path";

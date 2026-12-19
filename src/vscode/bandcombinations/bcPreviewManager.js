@@ -461,15 +461,8 @@ class BcPreviewManager {
 
     if (!fs.existsSync(absFolder)) return
 
-    // Determine filename
-    let filename
-    if (ref.startsWith('n') && !ref.includes('_')) {
-      // Band number: n3.json
-      filename = `${ref}.json`
-    } else {
-      // BC-ID: CA_n3B.json or DC_n3B-n78C.json
-      filename = `${ref}.json`
-    }
+    // File of a band (n3.json) or a BC (CA_n3B.json, DC_n3B-n78C.json)
+    const filename = `${ref}.json`
 
     // Search for the file recursively
     const filePath = this.findFileRecursive(absFolder, filename)

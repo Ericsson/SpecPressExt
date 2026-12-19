@@ -491,6 +491,7 @@ function activate(context) {
     // Export: the form in the preview side bar (exportForm.js). From the Explorer, the
     // selected files/folders are preselected ("Selected files").
     vscode.commands.registerCommand('specpress.export', (uri, allUris) => openExportForm(uri, allUris)),
+    // Former commands (keybindings), now the export form with the format preset; hidden from the Command Palette
     vscode.commands.registerCommand('specpress.exportSelectedAsDocx', (uri, allUris) => openExportForm(uri, allUris, 'docx')),
     vscode.commands.registerCommand('specpress.exportHtml', (uri, allUris) => openExportForm(uri, allUris, 'html')),
     vscode.commands.registerCommand('specpress.exportSelectedAsHtml', (uri, allUris) => openExportForm(uri, allUris, 'html')),
@@ -855,100 +856,6 @@ function activate(context) {
     })
   )
 
-  /**
-   * Find and select a comment in the tree view
-   */
-  async function selectCommentInTree(treeProvider, treeView, comment, specRoot) {
-    logger.log('=== selectCommentInTree START ===', {
-      commentId: comment.commentId,
-      isReply: !!comment.replyTo,
-      replyTo: comment.replyTo
-    })
-
-    // Suppress refresh during programmatic selection to preserve expansion state
-    treeProvider.suppressRefresh = true
-    logger.log('Set suppressRefresh = true')
-
-    try {
-      await new Promise(resolve => setTimeout(resolve, 100))
-      logger.log('Initial delay complete')
-
-      const rootItems = await treeProvider.getChildren()
-      logger.log('Got root items', { count: rootItems.length })
-
-      for (const fileItem of rootItems) {
-        if (fileItem.comment.fileUri === comment.fileUri && fileItem.comment.specRoot === specRoot) {
-          logger.log('Found matching file item', { fileUri: fileItem.comment.fileUri })
-
-          await treeView.reveal(fileItem, { expand: true, select: false, focus: false })
-          logger.log('Revealed file item')
-
-          await new Promise(resolve => setTimeout(resolve, 50))
-
-          const commentItems = await treeProvider.getChildren(fileItem)
-          logger.log('Got comment items', { count: commentItems.length })
-
-          if (comment.replyTo) {
-            logger.log('This is a reply, looking for parent')
-            let parentItem = null
-            for (const item of commentItems) {
-              if (item.comment.commentId === comment.replyTo) {
-                parentItem = item
-                logger.log('Found parent item', { parentId: comment.replyTo })
-                break
-              }
-            }
-
-            if (parentItem) {
-              logger.log('Revealing parent with expand=true')
-              await treeView.reveal(parentItem, { expand: true, select: false, focus: false })
-              logger.log('Parent revealed, waiting 150ms')
-
-              await new Promise(resolve => setTimeout(resolve, 150))
-
-              const replyItems = await treeProvider.getChildren(parentItem)
-              logger.log('Got reply items', { count: replyItems.length })
-
-              for (const replyItem of replyItems) {
-                if (replyItem.comment.commentId === comment.commentId) {
-                  logger.log('Found reply item, revealing with select=true')
-                  await treeView.reveal(replyItem, { select: true, focus: true })
-                  logger.log('Reply revealed and selected')
-                  return
-                }
-              }
-            }
-          } else {
-            logger.log('This is a parent comment')
-            for (const commentItem of commentItems) {
-              if (commentItem.comment.commentId === comment.commentId) {
-                const hasReplies = treeProvider.hasReplies(comment.commentId, specRoot)
-                logger.log('Found comment item', { hasReplies })
-
-                if (hasReplies) {
-                  logger.log('Comment has replies - expanding with level 3')
-                  await treeView.reveal(commentItem, { expand: 3, select: true, focus: true })
-                } else {
-                  logger.log('Comment has no replies - revealing without expand')
-                  await treeView.reveal(commentItem, { expand: false, select: true, focus: true })
-                }
-                logger.log('Comment revealed and selected')
-                return
-              }
-            }
-          }
-
-        }
-      }
-    } finally {
-      logger.log('Waiting 200ms before re-enabling refresh')
-      await new Promise(resolve => setTimeout(resolve, 200))
-      treeProvider.suppressRefresh = false
-      logger.log('Set suppressRefresh = false')
-      logger.log('=== selectCommentInTree END ===')
-    }
-  }
-
   // Auto preview when switching editors — only when live preview (not multi-file) is active
   let hintShown = false
   context.subscriptions.push(
@@ -1035,10 +942,6 @@ function activate(context) {
           sectionDiagnostics.refreshAll()
         }
 
-        // Refresh BC tree if bandCombinationFolder changed
-        if (e.affectsConfiguration('specpress.bandCombinationFolder')) {
-          // BC tree will refresh automatically via its own config change listener
-        }
       }
     })
   )
@@ -1061,6 +964,10 @@ function activate(context) {
   )
 }
 
-function deactivate() {}
+function deactivate() {
+  // Pending diagram cache cleanups (debounced after saves)
+  for (const timer of _cleanupTimers.values()) clearTimeout(timer)
+  _cleanupTimers.clear()
+}
 
 module.exports = { activate, deactivate }

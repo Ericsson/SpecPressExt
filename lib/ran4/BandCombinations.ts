@@ -5,7 +5,9 @@ import { logger } from "./Logger.js";
 import { BandNumber } from "./BandNumber.js";
 import { BC_ID } from "./BC_ID.js";
 import { BWC_ID, bwcValuesFR1, bwcValuesFR2 } from "./BWC_ID.js";
-import { MAX_CARRIER_BW_MHZ, MissingBandNumberException, ChannelBandwidthList } from "./ChannelBandwidthPerBand.js";
+import { MAX_CARRIER_BW_MHZ, MissingBandNumberException, ChannelBandwidthList, InvalidCarrierBandwidthException, InvalidSpecificationException } from "./ChannelBandwidthPerBand.js";
+// Defined once in ChannelBandwidthPerBand.ts (also thrown there); re-exported for existing imports
+export { InvalidCarrierBandwidthException, InvalidSpecificationException };
 import { RAN4JsonEncoder, LoadJsonFileToDict } from "./JsonTools.js";
 import { HtmlTable } from "./HtmlTable.js";
 import * as path from "node:path";
@@ -21,8 +23,6 @@ const MAX_BCS_ID = 31;
 
 /** Thrown when a BCS-ID value is out of range or not an integer. */
 export class InvalidBcsIdException extends RangeError {}
-/** Thrown when a carrier bandwidth value is invalid. */
-export class InvalidCarrierBandwidthException extends RangeError {}
 /** Thrown when a band number is not defined in the channel bandwidth table. */
 export class UndefinedBandNumberException extends RangeError {}
 /** Thrown when a band number does not match the BC-ID. */
@@ -36,7 +36,9 @@ export class TooManyNonContCarrierException extends RangeError {}
 /** Thrown when contiguous carrier variant counts are inconsistent. */
 export class ContCarrierVariantMismatchException extends RangeError {}
 /** Thrown when fewer than two contiguous carriers are specified. */
-export class LessThanTwoContigiousCarriersException extends RangeError {}
+export class LessThanTwoContiguousCarriersException extends RangeError {}
+/** @deprecated Misspelled name; use LessThanTwoContiguousCarriersException. */
+export const LessThanTwoContigiousCarriersException = LessThanTwoContiguousCarriersException;
 /** Thrown when more contiguous carriers are specified than the BC-ID allows. */
 export class TooManyContCarrierException extends RangeError {}
 /** Thrown when expected carrier components are not defined. */
@@ -73,8 +75,6 @@ export class UndefinedBcsException extends RangeError {}
 export class DuplicateUplinkConfigException extends RangeError {}
 /** Thrown when the BandCombinationList is empty during validation. */
 export class NoBandCombinationsException extends RangeError {}
-/** Thrown when the specification field does not match the expected value. */
-export class InvalidSpecificationException extends Error {}
 
 ////////////////////////////////////////////////////////////////
 //                          BCS_ID                            //
@@ -597,7 +597,7 @@ export class BandEntry extends BaseClass {
                 }
             }
             if (nrofContCarriers <= 1) {
-                throw new LessThanTwoContigiousCarriersException(`${this.getDescriptor()}: There should be at least two contiguousCarriers but found only ${nrofContCarriers}: ${this.contiguousCarriers}`);
+                throw new LessThanTwoContiguousCarriersException(`${this.getDescriptor()}: There should be at least two contiguousCarriers but found only ${nrofContCarriers}: ${this.contiguousCarriers}`);
             }
             const bwcTable = this.getBwcTable();
             for (const oneExpectedBwcId of expectedBwcIds) {

@@ -803,10 +803,10 @@ describe('{ChangeHistory} placeholder - DOCX', () => {
   })
 
 })
-describe('CR history annex (deprecated functions)', () => {
+describe('CR history table', () => {
 
-  test('renderCRHistoryDOCX returns heading + table for approved CRs', async () => {
-    const { renderCRHistoryDOCX, loadApprovedCRs } = require('../../../lib/md2docx/crHistoryRenderer')
+  test('renderCRHistoryTableDOCX returns a table for approved CRs', async () => {
+    const { renderCRHistoryTableDOCX, loadApprovedCRs } = require('../../../lib/md2docx/crHistoryRenderer')
     // Use a temp directory with test CR files
     const tmp = path.join(os.tmpdir(), `cr_history_test_${Date.now()}`)
     const histDir = path.join(tmp, 'history')
@@ -820,26 +820,26 @@ describe('CR history annex (deprecated functions)', () => {
       'Clauses affected': ['3.2', '4.1'], 'Source to TSG': ['Nokia']
     }))
     try {
-      const elements = renderCRHistoryDOCX(tmp)
-      assert.ok(elements.length >= 2, 'should have heading + table')
+      const elements = renderCRHistoryTableDOCX(tmp)
+      assert.strictEqual(elements.length, 1, 'one table')
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true })
     }
   })
 
-  test('renderCRHistoryDOCX returns empty for no approved CRs', async () => {
-    const { renderCRHistoryDOCX } = require('../../../lib/md2docx/crHistoryRenderer')
+  test('renderCRHistoryTableDOCX returns empty for no approved CRs', async () => {
+    const { renderCRHistoryTableDOCX } = require('../../../lib/md2docx/crHistoryRenderer')
     const tmp = path.join(os.tmpdir(), `cr_history_empty_${Date.now()}`)
     fs.mkdirSync(path.join(tmp, 'history'), { recursive: true })
     try {
-      assert.strictEqual(renderCRHistoryDOCX(tmp).length, 0)
+      assert.strictEqual(renderCRHistoryTableDOCX(tmp).length, 0)
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true })
     }
   })
 
-  test('renderCRHistoryHTML contains CR data in table', async () => {
-    const { renderCRHistoryHTML } = require('../../../lib/md2docx/crHistoryRenderer')
+  test('renderCRHistoryTableHTML contains CR data in table', async () => {
+    const { renderCRHistoryTableHTML } = require('../../../lib/md2docx/crHistoryRenderer')
     const tmp = path.join(os.tmpdir(), `cr_history_html_${Date.now()}`)
     const histDir = path.join(tmp, 'history')
     fs.mkdirSync(histDir, { recursive: true })
@@ -848,8 +848,7 @@ describe('CR history annex (deprecated functions)', () => {
       'Clauses affected': ['7.2'], 'Source to WG': ['Samsung']
     }))
     try {
-      const html = renderCRHistoryHTML(tmp)
-      assert.ok(html.includes('Change history'), 'should have annex heading')
+      const html = renderCRHistoryTableHTML(tmp)
       assert.ok(html.includes('0042'), 'should have CR number')
       assert.ok(html.includes('Fix procedure'), 'should have title')
       assert.ok(html.includes('Samsung'), 'should have source')
@@ -859,13 +858,13 @@ describe('CR history annex (deprecated functions)', () => {
     }
   })
 
-  test('renderCRHistoryHTML returns empty string when no CRs', async () => {
-    const { renderCRHistoryHTML } = require('../../../lib/md2docx/crHistoryRenderer')
-    assert.strictEqual(renderCRHistoryHTML('/non/existent'), '')
+  test('renderCRHistoryTableHTML returns empty string when no CRs', async () => {
+    const { renderCRHistoryTableHTML } = require('../../../lib/md2docx/crHistoryRenderer')
+    assert.strictEqual(renderCRHistoryTableHTML('/non/existent'), '')
   })
 
   test('CR history sorts by CR number', async () => {
-    const { renderCRHistoryHTML } = require('../../../lib/md2docx/crHistoryRenderer')
+    const { renderCRHistoryTableHTML } = require('../../../lib/md2docx/crHistoryRenderer')
     const tmp = path.join(os.tmpdir(), `cr_history_sort_${Date.now()}`)
     const histDir = path.join(tmp, 'history')
     fs.mkdirSync(histDir, { recursive: true })
@@ -873,7 +872,7 @@ describe('CR history annex (deprecated functions)', () => {
     fs.writeFileSync(path.join(histDir, 'CR0002.json'), JSON.stringify({ CR: 2, Title: 'Two' }))
     fs.writeFileSync(path.join(histDir, 'CR0009.json'), JSON.stringify({ CR: 9, Title: 'Nine' }))
     try {
-      const html = renderCRHistoryHTML(tmp)
+      const html = renderCRHistoryTableHTML(tmp)
       const idx2 = html.indexOf('Two')
       const idx5 = html.indexOf('Five')
       const idx9 = html.indexOf('Nine')

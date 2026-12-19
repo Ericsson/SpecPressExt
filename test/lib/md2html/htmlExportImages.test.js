@@ -295,7 +295,7 @@ describe('HTML export — mscgen diagrams cached (media/, embedImages=false)', (
 describe('HTML export — mscgen diagrams (rendering)', () => {
 
   test('mscgen diagram without cache is rendered if msc-gen available', { skip: (() => {
-    const { findMscgen } = require('../../../lib/md2docx/handlers/mscgenHandler')
+    const { findMscgen } = require('../../../lib/common/mscgenRenderer')
     return findMscgen() ? undefined : 'msc-gen not installed'
   })() }, () => {
     const md = '# Test\n\n```mscgen\na: A;\nb: B;\na->b: hello;\n```\n'
@@ -307,7 +307,7 @@ describe('HTML export — mscgen diagrams (rendering)', () => {
   })
 
   test('mscgen diagram falls back to code block when msc-gen not available', () => {
-    const { findMscgen } = require('../../../lib/md2docx/handlers/mscgenHandler')
+    const { findMscgen } = require('../../../lib/common/mscgenRenderer')
     if (findMscgen()) return // skip if msc-gen is installed
     const md = '# Test\n\n```mscgen\na: A;\nb: B;\na->b: hello;\n```\n'
     const { html, tempDir } = exportSpec(md)

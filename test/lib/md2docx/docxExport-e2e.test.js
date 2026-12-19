@@ -1,5 +1,5 @@
 const { test, describe } = require('node:test')
-const { findMscgen } = require('../../../lib/md2docx/handlers/mscgenHandler')
+const { findMscgen } = require('../../../lib/common/mscgenRenderer')
 /**
  * End-to-end test for DOCX export (export-docx pipeline).
  *

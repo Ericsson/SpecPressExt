@@ -255,6 +255,18 @@
     "menus": {
       "commandPalette": [
         {
+          "command": "specpress.exportSelectedAsDocx",
+          "when": "false"
+        },
+        {
+          "command": "specpress.exportSelectedAsHtml",
+          "when": "false"
+        },
+        {
+          "command": "specpress.exportHtml",
+          "when": "false"
+        },
+        {
           "command": "specpress.showCommentFromHover",
           "when": "false"
         },
