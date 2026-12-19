@@ -98,7 +98,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Updated to specpress 3.4.18** — Pulls in fixes for: spurious tracked changes in DOCX/HTML diff exports caused by cached diagram SVGs and plain-markdown-linked SVG images round-tripping with CRLF instead of LF line endings (now normalized silently on read/embed, including when `FileResolver` unpacks a git commit to its temp directory); and a stale/incomplete git-commit cache directory that could cause `ENOENT` errors during DOCX/HTML export or diff after an interrupted process or crash. Also includes a code-fence color scheme update (light-grey background, matching the printed 3GPP look) for fenced code blocks and ASN.1 syntax highlighting in both HTML and DOCX output. See the [specpress changelog](https://github.com/Ericsson/specpress/blob/main/CHANGELOG.md#3418---2026-10-19) for details.
+- **Updated to specpress 3.4.18** — Pulls in fixes for: spurious tracked changes in DOCX/HTML diff exports caused by cached diagram SVGs and plain-markdown-linked SVG images round-tripping with CRLF instead of LF line endings (now normalized silently on read/embed, including when `FileResolver` unpacks a git commit to its temp directory); and a stale/incomplete git-commit cache directory that could cause `ENOENT` errors during DOCX/HTML export or diff after an interrupted process or crash. Also includes a code-fence color scheme update (light-grey background, matching the printed 3GPP look) for fenced code blocks and ASN.1 syntax highlighting in both HTML and DOCX output. See the [specpress changelog](documentation/SpecPress-library-CHANGELOG.md#3418---2026-10-19) for details.
 
 ## [0.7.12] - 2026-10-13
 
@@ -115,9 +115,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Updated to specpress 3.4.17** — Pulls in fixes for: SVG images embedded via plain markdown links not rendering in DOCX export; mermaid/MSC-Gen diagram caching writing into the real local `cached/` folder instead of a git commit resolver's temp directory during change-tracking diffs (affecting HTML export, DOCX export, and the live preview); and baseline images referenced relative to a co-located `assets/` folder not resolving in HTML export/diff when renamed locally. See the [specpress changelog](https://github.com/Ericsson/specpress/blob/main/CHANGELOG.md#3416---2026-10-13) for details.
+- **Updated to specpress 3.4.17** — Pulls in fixes for: SVG images embedded via plain markdown links not rendering in DOCX export; mermaid/MSC-Gen diagram caching writing into the real local `cached/` folder instead of a git commit resolver's temp directory during change-tracking diffs (affecting HTML export, DOCX export, and the live preview); and baseline images referenced relative to a co-located `assets/` folder not resolving in HTML export/diff when renamed locally. See the [specpress changelog](documentation/SpecPress-library-CHANGELOG.md#3416---2026-10-13) for details.
 
-## [0.7.11]
+## [0.7.11] - 2026-09-07
 
 ### Added
 
@@ -135,7 +135,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`coverPageSelector.js`** — CR cover page is always offered in the picker regardless of validation errors. If the user selects it and validation errors exist, a modal warning is shown with "Continue" and "Open CR meta data" options. Dismissing or choosing "Open CR meta data" returns `null`; "Continue" proceeds with the data as-is.
 - **`exportDocx.js`** — Callers only need to check for `null` from `selectCoverPage()` — no separate error-handling logic needed.
 
-## [0.7.10]
+## [0.7.10] - 2026-08-02
 
 ### Changed
 
@@ -197,7 +197,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Hover tooltips for section headings** - Hovering over a heading line containing an x-placeholder in the markdown editor shows the resolved section heading (e.g. `§ 3.2 Abbreviations`)
 - **Hover tooltips for figure/table captions** - Hovering over a `Figure x.x-1:` or `Table x.x-1:` caption line shows the resolved caption with the derived section number
 
-## [0.7.4] - 2025-07-02
+## [0.7.4] - 2026-07-02
 
 ### Added
 
@@ -338,11 +338,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Basic preview functionality
 - DOCX export support
 
+[Unreleased]: https://github.com/Ericsson/SpecPressExt/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/Ericsson/SpecPressExt/compare/v0.8.1...v0.9.0
+[0.8.1]: https://github.com/Ericsson/SpecPressExt/compare/v0.8.0...v0.8.1
+[0.8.0]: https://github.com/Ericsson/SpecPressExt/compare/v0.7.13...v0.8.0
+[0.7.13]: https://github.com/Ericsson/SpecPressExt/compare/v0.7.12...v0.7.13
 [0.7.12]: https://github.com/Ericsson/SpecPressExt/compare/v0.7.11...v0.7.12
 [0.7.11]: https://github.com/Ericsson/SpecPressExt/compare/v0.7.10...v0.7.11
+[0.7.10]: https://github.com/Ericsson/SpecPressExt/compare/v0.7.9...v0.7.10
+[0.7.9]: https://github.com/Ericsson/SpecPressExt/compare/v0.7.8...v0.7.9
+[0.7.8]: https://github.com/Ericsson/SpecPressExt/compare/v0.7.7...v0.7.8
+[0.7.7]: https://github.com/Ericsson/SpecPressExt/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/Ericsson/SpecPressExt/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/Ericsson/SpecPressExt/compare/v0.7.4...v0.7.5
-[0.7.4]: https://github.com/Ericsson/SpecPressExt/compare/v0.7.3...v0.7.4
 [0.7.4]: https://github.com/Ericsson/SpecPressExt/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/Ericsson/SpecPressExt/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/Ericsson/SpecPressExt/compare/v0.7.1...v0.7.2

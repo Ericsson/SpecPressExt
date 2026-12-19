@@ -56,7 +56,9 @@ Result: DOCX with two sets of tracked changes:
 
 ## Author Names
 
-### Smart Defaults for Git Commits
+The author of each revision defaults to *Rev1*, *Rev2*, …; for a tagged version it is the tag (e.g. the TDoc number). Edit it in the form, or click *A* for a suggestion:
+
+### Suggestion (*A*) for Git Commits
 
 Format: `{shortHash}_{first40charsOfCommitMessage}`
 
@@ -67,11 +69,9 @@ Example commit: `Fix handover procedure in section 5.2`
 - Special characters removed: `<>:"/\|?*`
 - Truncated to 40 characters (plus hash)
 
-### Defaults for Local Files
+### Suggestion (*A*) for Local Files
 
-Default: `Author1`, `Author2`, etc.
-
-You can edit any default before pressing Enter.
+`Author1`, `Author2`, etc.
 
 ## Filename Generation
 

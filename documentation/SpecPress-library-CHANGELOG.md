@@ -1,11 +1,11 @@
 # Changelog
 
-All notable changes to the SpecPress library will be documented in this file.
+All notable changes to the SpecPress library up to version 3.5.0, when it was a separate npm package (repository [Ericsson/specpress](https://github.com/Ericsson/specpress)).
+
+> **Archived.** Since SpecPressExt 0.8.0 the library lives in `lib/` of this repository, and its changes are listed in the main [CHANGELOG](../CHANGELOG.md).
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-
-## [Unreleased]
 
 ## [3.5.0] - 2026-12-16
 
@@ -419,7 +419,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Complete rewrite from original internal tool
 - Modular architecture with separate HTML and DOCX paths
 
-[Unreleased]: https://github.com/Ericsson/specpress/compare/v3.5.0...HEAD
 [3.5.0]: https://github.com/Ericsson/specpress/compare/v3.4.20...v3.5.0
 [3.4.20]: https://github.com/Ericsson/specpress/compare/v3.4.19...v3.4.20
 [3.4.19]: https://github.com/Ericsson/specpress/compare/v3.4.18...v3.4.19
@@ -434,7 +433,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [3.4.8]: https://github.com/Ericsson/specpress/compare/v3.4.7...v3.4.8
 [3.4.7]: https://github.com/Ericsson/specpress/compare/v3.4.6...v3.4.7
 [3.4.6]: https://github.com/Ericsson/specpress/compare/v3.4.5...v3.4.6
-[3.4.4]: https://github.com/Ericsson/specpress/compare/v3.4.0...3.4.4
+[3.4.4]: https://github.com/Ericsson/specpress/compare/v3.4.0...v3.4.4
 [3.4.0]: https://github.com/Ericsson/specpress/compare/v3.2.6...v3.4.0
 [3.2.6]: https://github.com/Ericsson/specpress/compare/v3.2.4...v3.2.6
 [3.2.4]: https://github.com/Ericsson/specpress/compare/v3.2.3...v3.2.4

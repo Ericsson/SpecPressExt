@@ -23,8 +23,8 @@ const { collectFiles, concatenateFiles, formatExportMessage } = require('../lib/
 const { MarkdownToDocxConverter } = require('../lib/md2docx/md2docx')
 
 // ── Configuration ──────────────────────────────────────────────────
-const SPEC_REPO = process.env.SPEC_REPO || 'https://forge.3gpp.org/rep/fs_6gspecs_new/ericsson_multifiletypes_onem2m_example.git'
-const SPEC_SUBDIR = process.env.SPEC_SUBDIR || 'specification'
+const SPEC_REPO = process.env.SPEC_REPO || 'https://forge.3gpp.org/rep/fs_6gspecs_new/guides.git'
+const SPEC_SUBDIR = process.env.SPEC_SUBDIR || 'guides'
 // ───────────────────────────────────────────────────────────────────
 
 const ROOT = path.join(os.tmpdir(), 'specpress-regression')

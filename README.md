@@ -8,18 +8,20 @@ The extension is a thin VS Code integration layer on top of the [SpecPress libra
 
 ## 1.1 Feature Overview
 
-- **Live preview** - Live preview of the currently edited Markdown- or ASN.1 file with real time updates and synchronized scrolling.
+- **Live preview** - Live preview of the currently edited Markdown- or ASN.1 file in the secondary side bar, with real time updates, synchronized scrolling and a document outline with the derived section numbers.
 - **Multiple File Preview** - Shows a concatenated live preview of all selected files and/or folders in the VSC explorer pane.
 - **HTML Export** - Export the entire specification or the selected files/folders to a standalone HTML file with all images embedded. Supports exporting from local files or from any git commit/branch/tag. Supports exporting a tracked-changes HTML diff between two versions.
 - **DOCX Export** - Exports the selected files/folders as a DOCX document in 3GPP style including appropriate style settings. Supports exporting from local files or from any git commit/branch/tag.
 - **DOCX DIFF** - Generates tracked-changes comparisons between 2-5 versions (commits or local files) with proper author attribution. See [detailed DOCX DIFF documentation](documentation/DOCX-DIFF.md).
-- **Check Linked Files** - Checks that all images, JsonTable files and other files linked from the selected markdown files exist (Explorer context menu "SpecPress: Check Linked Files"; problems are listed in the Problems panel). The check also runs at the start of every HTML or DOCX export and asks whether to export anyway if linked files are missing.
+- **Check Linked Files** - Checks that all images, JsonTable files and other files linked from the selected markdown files exist (Explorer context menu "SpecPress: Check Linked Files", *Check* in the preview header; problems are listed in the Problems panel). Markdown files are also checked while you edit them. The check also runs at the start of every HTML or DOCX export and asks whether to export anyway if linked files are missing.
 - **Cross references** - "SpecPress: Insert Reference" (`Ctrl+Alt+R`) inserts a link to any heading, figure or table of the specification, chosen from a list with resolved numbers. The preview and the HTML/DOCX exports show the resolved number as clickable link (see [1.5.9 Section numbering](#159-section-numbering)).
-- **Change Tracking Preview** - Shows tracked changes (insertions/deletions) directly in the live preview by comparing the current version against any git baseline commit.
+- **Change Tracking Preview** - Shows tracked changes (insertions/deletions) directly in the live preview by comparing the current version against any git baseline commit. The preview also follows git diffs opened in the editor (see [1.5.15](#1515-following-git-diffs)).
+- **Release, Version, CR** - Switches the working copy to a release branch or a CR branch without git knowledge and checks the CR meta data against the latest version of its release (see [1.5.1](#151-live-preview)).
+- **Section numbering support** - Numbering problems are shown in the editor and the Problems panel with quick fixes; typing `#`, `Figure ` or `Table ` offers headings and captions with the right number (see [1.5.9](#159-section-numbering)).
 - **Specification front page** - Auto-generated specification front page based on meta data provided in a JSON file. It is included when exporting the entire specification in HTML or DOCX format.
 - **CR cover page** - [Auto-generated CR cover page](https://github.com/Ericsson/SpecPressExt/blob/main/documentation/CR-Cover-Page.md) based on meta data provided in a JSON file. It may be included instead of the specification front page when exporting to HTML or DOCX.
 - **JsonTable Editor** - A WYSIWYG table editor for JsonTable files (JSON-defined tables used by specpress). Double-click cells to edit markdown content, drag to reorder rows/columns, merge cells via context menu, and see rendered output in real time.
-- **Commenting** - Use the commenting pane to add, read, answer and resolve comments on specification source files. The comments are stored as JSON files that may be stored and committed in the git repository, too. See the [detailed commenting documentation](https://github.com/Ericsson/SpecPressExt/blob/main/documentation/Commenting%20documents.md) for workflows and configuration.
+- **Commenting** - Use the commenting pane to add, read, answer and resolve comments on specification source files. The comments are stored as JSON files that may be stored and committed in the git repository, too. See the [detailed commenting documentation](https://github.com/Ericsson/SpecPressExt/blob/main/documentation/Commenting.md) for workflows and configuration.
 - **MSC-Gen diagrams** - Renders MSC-Gen sequence, block, and graph diagrams (fenced `mscgen` code blocks) in the live preview, multi-file preview, HTML export, and DOCX export. Requires the [msc-generator](https://gitlab.com/msc-generator/msc-generator) CLI tool.
 - **Band Combinations** - A dedicated side pane for browsing, filtering, validating, and previewing RAN4 band combination data (TS 38.101). Supports CA, DC, and band files with rich filtering by band numbers, carriers, properties, and notes.
 
@@ -77,14 +79,14 @@ To try SpecPress with an example specification:
 2. **Clone the example specification** to a local directory:
 
    ```bash
-   git clone https://forge.3gpp.org/rep/fs_6gspecs_new/ericsson_multifiletypes_onem2m_example
+   git clone https://forge.3gpp.org/rep/fs_6gspecs_new/guides
    ```
 
-3. **Open the cloned folder in VS Code** (File → Open Folder, or `code ericsson_multifiletypes_onem2m_example`).
+3. **Open the cloned folder in VS Code** (File → Open Folder, or `code guides`).
 
 4. **Preview a single file**: Open any `.md` file in the editor, right-click and choose `SpecPress: Open Preview`. A live preview appears in the secondary side bar (right side).
 
-5. **Switch to the multi-page preview**: In the Explorer pane, select the specification root folder, right-click and choose `SpecPress: Preview Selected`. Press Enter to preview the local version.
+5. **Switch to the multi-page preview**: In the Explorer pane, select the specification root folder (`guides` inside the cloned folder), right-click and choose `SpecPress: Preview Selected`. Press Enter to preview the local version.
 
 This example repository already includes the necessary SpecPress configuration (in `.vscode/settings.json`). For details on configuration options see [1.4 Configuration](#14-configuration). For the full set of features see [1.5 Usage](#15-usage).
 
@@ -344,6 +346,50 @@ The folder should contain `CA_*.json`, `DC_*.json`, and `n*.json` files as descr
 - **Validation** — Run schema and content validation against the loaded data, with results written to a log file.
 - **Normalize** — Right-click a JSON file to rewrite it with canonical key ordering and consistent formatting.
 
+The pane is the **Band Combinations** container in the activity bar with the views *Filter*, *Validation* and *Band Combinations* (tree). The tree's title bar has *Refresh*, *Normalize*, *Preview Filtered* (preview of all filtered entries), *Export Git Diff* (diff of the data between two commits, saved to the export folder) and *Toggle Auto Preview*. "Configure Band Combination Folder" sets `specpress.bandCombinationFolder`.
+
+### 1.5.13 JsonTable editor
+
+JsonTables (tables defined in JSON files, see [1.5.8 3GPP style rendering](#158-3gpp-style-rendering)) can be edited in a table view instead of as JSON:
+
+- Explorer or editor context menu on a `.json` file: "**SpecPress: JsonTable Editor**".
+- In a markdown file, right-click on a link such as `[JsonTable](tables/table1.json)` and choose "**SpecPress: Open/Create JsonTable**": the file opens in the editor, or it is created with an empty table first.
+
+Cells show the rendered markdown; double-click a cell to edit its markdown (toolbar for bold, italic, code and line breaks). Rows and columns can be added, deleted and reordered by dragging; cells can be merged with the cell above or to the left via the context menu; each column has an alignment and a "merge on absence" setting. Every change is written to the JSON file and saved.
+
+### 1.5.14 Commenting
+
+The **SpecPress Comments** container in the activity bar has the views *Filter*, *Comments* (tree of all comments per file) and *Details* (the selected comment with its replies: Resolve, Reply, Set Anchor Position, JSON, Delete; double-click the text to edit it). "SpecPress: Add Comment" (editor context menu) adds a comment at the cursor; hovering a commented line shows the comments. The comments are JSON files in `specpress.commentFolder`, and `specpress.userId` / `specpress.userName` identify the author. See the [commenting documentation](https://github.com/Ericsson/SpecPressExt/blob/main/documentation/Commenting.md).
+
+### 1.5.15 Following git diffs
+
+When a git diff of a specification file (markdown or ASN.1) is opened from the Source Control pane or the Git Graph/Timeline, the preview shows the same two versions (setting `specpress.followDiffEditor`, also "Follow git diffs" under *⋯* in the preview header):
+
+- **Working copy vs. a commit:** live preview with change tracking against that commit. The preview always renders the right side, also when the left side is clicked.
+- **Commit vs. commit:** static comparison of this file, with scroll sync in both directions.
+- A diff against the index (unstaged changes) is compared against HEAD.
+
+Enabling or disabling change tracking manually while a diff is shown overrides it; otherwise, leaving the diff restores the change tracking that was active before. Not covered yet: diffs opened with "Open Changes" from a file's context menu.
+
+### 1.5.16 Commands
+
+| Command | Where | What it does |
+| --- | --- | --- |
+| SpecPress: Open Preview | Editor context menu, Command Palette | Live preview of the file in the editor (1.5.1) |
+| SpecPress: Preview Selected | Explorer context menu | Multi-page preview of the selected files/folders (1.5.2) |
+| SpecPress: Show multi-page preview (`Ctrl+Shift+M`) | Command Palette, preview header *Multi* | The last multi-page preview started (1.5.1) |
+| SpecPress: Multi-Page Preview of ... | Command Palette | Choose the scope of the multi-page preview (1.5.1) |
+| SpecPress: Enable / Disable Change Tracking | Command Palette, preview header | Change tracking against a commit (1.5.7) |
+| SpecPress: Go to Next / Previous Change (`Alt+F5` / `Shift+Alt+F5`) | Preview header, Command Palette | Jump between tracked changes (1.5.7) |
+| SpecPress: Export | Explorer context menu, Command Palette | Opens the export form (1.5.4) |
+| SpecPress: Check Linked Files | Explorer context menu | Link check of the selected files (1.1) |
+| SpecPress: Check Linked Files of the Specification | Command Palette, preview header *Check* | Link and reference check of the specification root |
+| SpecPress: Insert Reference (`Ctrl+Alt+R`) | Editor context menu | Link to a heading, figure or table (1.5.9) |
+| SpecPress: JsonTable Editor, SpecPress: Open/Create JsonTable | Explorer / editor context menu | JsonTable editor (1.5.13) |
+| SpecPress: Add Comment, SpecPress: Validate Comment Positions, SpecPress: Refresh Comments | Editor context menu, Comments view | Commenting (1.5.14) |
+| SpecPress: Normalize Band Combination, Refresh Band Combinations, Configure Band Combination Folder | Explorer context menu, Band Combinations view | Band combinations (1.5.12) |
+| SpecPress: Show Debug Log | Command Palette | Path of the debug log (`specpress.enableDebugLogging`) |
+
 ## 1.6 Development and Testing
 
 ### 1.6.1 Getting the source code
@@ -352,7 +398,7 @@ Clone the repository and install dependencies as described in [1.2.1 Building fr
 
 ### 1.6.2 Running in debug mode
 
-When you want to run the plugin in debug/development mode you should load this repo as workspace in VS-Code. Then you may press F5 to start the launch script (see ".vscode" subfolder). But before doing so, make sure that you cloned also an example specification e.g. from `https://forge.3gpp.org/rep/fs_6gspecs_new/ericsson_multifiletypes_onem2m_example`.
+When you want to run the plugin in debug/development mode you should load this repo as workspace in VS-Code. Then you may press F5 to start the launch script (see ".vscode" subfolder). But before doing so, make sure that you cloned also an example specification e.g. from `https://forge.3gpp.org/rep/fs_6gspecs_new/guides`.
 
 The SpecPress library is part of this repository (`lib/`), so changes to the library and to the extension are developed, tested and released together. The TypeScript sources of the RAN4 band combination library (`lib/ran4/`) are compiled to `dist/` by `npm run build`; the F5 launch configuration runs this build automatically.
 

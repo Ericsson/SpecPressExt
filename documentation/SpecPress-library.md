@@ -28,25 +28,29 @@ SpecPress includes command-line scripts for converting a set of files and/or fol
 ### Export to HTML
 
 ```bash
-node lib/cli/export-html.js <inputDir> <outputDir> [--css <file>] [--mermaid-config <file>] [--mscgen-config <file>] [--spec-root <dir>]
+node lib/cli/export-html.js <inputDir> <outputFile> [--spec-root <dir>] [--commit <ref>] [--css <file>] \
+  [--mermaid-config <file>] [--mscgen-config <file>] \
+  [--front-page-data <file>] [--cr-cover-page-data <file>] [--no-embed-images]
 ```
 
-This collects all `.md`, `.markdown`, and `.asn` files from `<inputDir>` (recursively), converts them to a single HTML file at `<outputDir>/index.html`, with all images embedded as base64 data URIs. The resulting file is fully self-contained.
+This collects all `.md`, `.markdown`, and `.asn` files from `<inputDir>` (recursively), converts them to a single HTML file `<outputFile>`, with all images embedded as base64 data URIs. The resulting file is fully self-contained; `--no-embed-images` copies the images to a `media/` folder next to it instead. `--commit` exports a git commit, branch or tag instead of the working copy. `--front-page-data` / `--cr-cover-page-data` add the specification front page or the CR cover page.
 
 ### Export to HTML DIFF
 
 ```bash
 node lib/cli/export-html-diff.js <inputPaths...> --output <file> \
   --base <commit> --revision <commit> \
-  [--spec-root <dir>] [--css <file>] [--mermaid-config <file>] [--mscgen-config <file>]
+  [--spec-root <dir>] [--css <file>] [--mermaid-config <file>] [--mscgen-config <file>] \
+  [--front-page-data <file>] [--cr-cover-page-data <file>] [--show-tdoc-number] [--no-embed-images]
 ```
 
-Generates a tracked-changes HTML file comparing two git versions. Use `local` as a commit identifier to compare against the current working copy. All images are embedded as base64 data URIs, producing a fully self-contained HTML file.
+Generates a tracked-changes HTML file comparing two git versions. Use `local` as a commit identifier to compare against the current working copy. All images are embedded as base64 data URIs, producing a fully self-contained HTML file (`--no-embed-images`: `media/` folder). The TDoc Number of the CR cover page is left empty unless `--show-tdoc-number` is given (see [DOCX DIFF — CLI](DOCX-DIFF-Headless.md#arguments)).
 
 ### Export to DOCX
 
 ```bash
-node lib/cli/export-docx.js <inputDir> <outputFile> [--spec-root <dir>] [--mermaid-config <file>]
+node lib/cli/export-docx.js <inputDir> <outputFile> [--spec-root <dir>] [--mermaid-config <file>] \
+  [--mscgen-config <file>] [--front-page-data <file>] [--cr-cover-page-data <file>]
 ```
 
 This collects all spec files from `<inputDir>`, processes section numbers (if `--spec-root` is provided), renders mermaid diagrams via a headless Chromium browser, and generates a DOCX file with 3GPP-style formatting.
@@ -56,6 +60,7 @@ Options:
 - `--spec-root <dir>` — Specification root for section numbering. Enables x-placeholder resolution. Omit to disable section numbering.
 - `--mermaid-config <file>` — Path to a mermaid configuration JSON file. Falls back to the built-in default.
 - `--mscgen-config <file>` — Path to an MSC-Gen configuration JSON file. Falls back to the built-in default.
+- `--front-page-data <file>` / `--cr-cover-page-data <file>` — Adds the specification front page or the CR cover page (JSON meta data).
 
 Mermaid rendering requires Chrome or Edge to be installed on the system. MSC-Gen rendering requires the [msc-generator](https://gitlab.com/msc-generator/msc-generator) CLI tool.
 
@@ -84,8 +89,9 @@ Generates a tracked-changes DOCX comparing two or more versions of a specificati
 ```bash
 node lib/cli/export-docx-diff.js <inputPaths...> --output <file> \
   --base <commit> --revisions <commit...> [--authors <name...>] \
-  [--spec-root <dir>] [--backend auto|word|libreoffice] \
-  [--cr-cover-page-data <file>]
+  [--spec-root <dir>] [--omitted-markers] [--backend auto|word|libreoffice] \
+  [--mermaid-config <file>] [--mscgen-config <file>] \
+  [--front-page-data <file>] [--cr-cover-page-data <file>] [--show-tdoc-number]
 ```
 
 Use `local` as a commit identifier to compare against the current working copy. When `--authors` is omitted and `--cr-cover-page-data` is provided, the author name is derived automatically from the CR JSON (e.g. `CR0042_Ericsson`).
@@ -109,13 +115,15 @@ Prints one line per problem (`file:line:column: message`) and exits with 1 if pr
 
 The `ci_templates/` directory contains ready-to-use GitLab CI configurations.
 
-**Recommended: use the unified pipeline** — copy `ci_templates/.gitlab-ci.yml` to the root of your specification repository. It combines all three jobs in a single file:
+**Recommended: use the unified pipeline** — copy `ci_templates/.gitlab-ci.yml` to the root of your specification repository and set its variables. It contains these jobs:
 
-- **`export-docx`** — Runs on every push. Generates a DOCX DIFF (with CR cover page) if `CRxxxx.json` exists in `history/`; otherwise generates a normal DOCX export. Before exporting, it checks the linked files; missing ones are reported in the job log, the pipeline's "Tests" tab and the MR comment of `notify-mr`, without stopping the export.
-- **`validate-cr`** — Runs on merge requests targeting `main` or `Rel-*` branches. Blocks the merge if CR metadata is missing, invalid, or conflicts with an existing CR number, or if linked files (images, JsonTables, ...) are missing.
-- **`finalize-cr`** — Runs on pushes to `main` or `Rel-*` branches. Renames `CRxxxx.json` to `CR####.json` and pushes the commit. Requires `CI_PUSH_TOKEN` to be set in CI/CD variables.
+- **`finalize-cr`** — Runs on pushes to `main` or `Rel-*` branches, before `export`. Renames `CRxxxx.json` to `CR####.json` (zero-padded CR number) and pushes the commit. Requires `CI_PUSH_TOKEN` in the CI/CD variables.
+- **`export`** — Runs on every push. Generates a DOCX DIFF and an HTML DIFF (with CR cover page) if `CRxxxx.json` exists in `history/`; otherwise a normal DOCX and HTML export. Before exporting, it checks the linked files; missing ones are reported in the job log, the pipeline's "Tests" tab and the MR comment of `notify-mr`, without stopping the export. Artifacts are kept for 30 days.
+- **`validate-cr`** — Runs on merge requests targeting `main` or `Rel-*` branches. Blocks the merge if CR metadata is missing, invalid, or conflicts with an existing CR number, or if linked files (images, JsonTables, ...) are missing. With `USE_MR_IID_AS_CR_NUMBER` (default `true`), the CR number must equal the MR IID.
+- **`notify-mr`** — Runs after a successful `export` on branch pushes. Posts a comment with links to the HTML, DOCX and ZIP artifacts to the open merge request of the branch. Requires `CI_NOTE_TOKEN`; skipped with a warning if unset.
+- **`release`** — Runs when a version tag (e.g. `20.3.0`) is pushed. Creates a GitLab Release with download links for the HTML and DOCX artifacts.
 
-All templates clone specpress at build time, so no local installation is needed in the CI runner.
+The jobs clone specpress (`SPECPRESS_REPO`, `SPECPRESS_REF`) at build time, so no local installation is needed in the CI runner. Pin `SPECPRESS_REF` to a release tag (e.g. `v0.9.0`) to get reproducible results.
 
 ## Testing
 
