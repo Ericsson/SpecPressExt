@@ -536,3 +536,61 @@ describe('front page and CR cover page in DOCX', () => {
     }
   })
 })
+
+// ── Same parser as the HTML output; diagram captions as in HTML ──
+
+describe('parser options shared with the HTML output', () => {
+  test('URLs are links, typographic replacements and emoji as in the preview', async () => {
+    const { xml } = await mdToDocXml('See https://example.org (c) a -- b ... :smile:\n')
+    assert.ok(xml.includes('w:hyperlink'), 'auto-linked URL')
+    const text = findTexts(xml).join('')
+    assert.ok(text.includes('\u00a9 a \u2013 b \u2026'), text)
+    assert.ok(text.includes('\u{1F604}'), 'emoji')
+  })
+
+  test('inline math is not changed by the typographer', async () => {
+    const converter = new Md2Docx()
+    const tokens = converter.md.parse("a -- b $f'(x) -- 1...$\n", {})
+    const inline = tokens.find(t => t.type === 'inline')
+    assert.strictEqual(inline.children.map(c => c.content).join(''), "a \u2013 b $f'(x) -- 1...$")
+  })
+
+  test('hard breaks and <br> are line breaks', async () => {
+    const { xml } = await mdToDocXml('one  \ntwo<br>three\n')
+    assert.strictEqual((xml.match(/<w:br\/>/g) || []).length, 2)
+  })
+
+  test('task list items show a ballot box', async () => {
+    const { xml } = await mdToDocXml('- [x] done\n- [ ] open\n')
+    const text = findTexts(xml).join('|')
+    assert.ok(text.includes('\u2611'), text)
+    assert.ok(text.includes('\u2610'), text)
+  })
+})
+
+describe('diagram captions', () => {
+  async function diagramDocXml(md) {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><rect width="100" height="50"/></svg>'
+    const converter = new Md2Docx({ mermaidRenderer: async (codes) => codes.map(() => ({ svg, png: null })) })
+    const docxPath = path.join(os.tmpdir(), `.~docx_caption_${Date.now()}_${Math.random().toString(36).slice(2)}.docx`)
+    try {
+      await converter.convert(md, docxPath, os.tmpdir())
+      const zip = await JSZip.loadAsync(fs.readFileSync(docxPath))
+      return zip.file('word/document.xml').async('string')
+    } finally {
+      if (fs.existsSync(docxPath)) fs.unlinkSync(docxPath)
+    }
+  }
+
+  test('a "Figure" paragraph after a diagram is a caption with its formatting', async () => {
+    const xml = await diagramDocXml('```mermaid\ngraph TD; A-->B\n```\n\nFigure 1: **Flow** of *things*\n')
+    assert.deepStrictEqual(findStyles(xml).filter(s => s === 'TF').length, 1)
+    assert.ok(/<w:b\/>[\s\S]*Flow/.test(xml), 'bold kept')
+  })
+
+  test('another paragraph after a diagram is a normal paragraph', async () => {
+    const xml = await diagramDocXml('```mermaid\ngraph TD; A-->B\n```\n\nThe diagram shows the flow.\n')
+    assert.ok(!findStyles(xml).includes('TF'), 'no caption style')
+    assert.ok(findTexts(xml).join('').includes('The diagram shows the flow.'))
+  })
+})
