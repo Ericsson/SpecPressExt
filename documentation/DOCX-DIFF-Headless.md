@@ -49,7 +49,23 @@ If no `--cr-cover-page-data` is provided (or the file cannot be read), the defau
 
 ### Usage Examples
 
-**Compare a branch against its merge-base (typical CR workflow):**
+**Compare a CR as merged into the latest target branch (typical CR workflow, as the CI template does):**
+
+```bash
+eval "$(node lib/cli/cr-diff-versions.js --spec-root specification/ --cr specification/history/CRxxxx.json)"
+
+node lib/cli/export-docx-diff.js specification/ \
+  --output CR0042.docx \
+  --base "$CR_DIFF_BASE" \
+  --revisions "$CR_DIFF_REVISION" \
+  --spec-root specification/ \
+  --cr-cover-page-data specification/history/CRxxxx.json \
+  --backend libreoffice
+```
+
+`cr-diff-versions.js` determines the target branch (`Rel-<Release>` of the CR meta data, else `main`) and prints the base version (the latest target) and the 1st revision (the CR as merged into it, a "virtual merge" computed by git without changing any branch; git 2.38 or later). If the CR conflicts with the target, it prints the branch point and the CR's HEAD instead (`CR_DIFF_MODE='conflict'`, the files in `CR_DIFF_CONFLICTS`); for a merged CR (also by squash or rebase), the target before the merge and the commit that brought the CR in. `--target <ref>` sets the target explicitly, `--json` prints the result as JSON.
+
+**Compare a branch against its merge-base (only the changes made within the branch):**
 
 ```bash
 BASE=$(git merge-base HEAD origin/main)
@@ -144,13 +160,13 @@ docx-diff:
     - git clone --depth 1 --branch $SPECPRESS_REF $SPECPRESS_REPO /tmp/specpress
     - cd /tmp/specpress && npm ci --omit=dev && cd -
   script:
-    - BASE=$(git merge-base HEAD origin/main)
+    - eval "$(node /tmp/specpress/lib/cli/cr-diff-versions.js --spec-root specification/ --target origin/main)"
     - >
       node /tmp/specpress/lib/cli/export-docx-diff.js
       specification/
       --output output/diff.docx
-      --base "$BASE"
-      --revisions HEAD
+      --base "$CR_DIFF_BASE"
+      --revisions "$CR_DIFF_REVISION"
       --spec-root specification/
       --cr-cover-page-data specification/history/CRxxxx.json
       --backend libreoffice

@@ -1,13 +1,18 @@
 const vscode = require('vscode')
 const path = require('path')
 const fs = require('fs')
-const { Md2Html, renderCRCoverPageHTML, createLocalResolver, createCommitResolver } = require('../../lib')
+const { Md2Html, renderCRCoverPageHTML, createLocalResolver, createCommitResolver, getRepoRoot } = require('../../lib')
+const { withLatestDerived, updateLatestDerived } = require('./crClauses')
 const { buildFileContext, buildContextPreview } = require('./contextPreviewBuilder')
 const { previewMultiple } = require('./multiFilePreviewBuilder')
 const { applyDiff } = require('./diffRenderer')
 const { resolveRepoRootForSpec } = require('./helpers')
 const { getActiveDiff, resolveDiff, findEditorFor, UNKNOWN } = require('./diffEditorFollower')
 const { initialWindow, slideWindow, makeSizeOf } = require('./contextWindow')
+const { nextChangedFileIndex } = require('./changeSeek')
+
+/** Delay of the outline's background preparation while it is closed (after typing pauses) */
+const OUTLINE_BACKGROUND_DELAY_MS = 1500
 const { OutlineCache } = require('./outline')
 const { NONCE } = require('./webviewUtils')
 
@@ -78,7 +83,8 @@ class PreviewManager {
    */
   refreshOutline() {
     const state = this.state
-    if (!this.previewView || !this.previewView.outlineOpen || !state.panel) return
+    // Also while the outline is closed: it is prepared in the background (see refreshOutlineSoon)
+    if (!this.previewView || !state.panel) return
     let files = []
     let specRoot = ''
     let readFile
@@ -102,19 +108,29 @@ class PreviewManager {
       this.previewView.setOutline([], 'The outline lists derived section numbers: enable "specpress.deriveSectionNumbers".')
       return
     }
-    let items = []
-    try {
-      items = this.outlineCache.headings(specRoot, files, readFile)
-    } catch (e) {
-      this.previewView.setOutline([], `The outline could not be built: ${e.message}`)
+    const run = this._outlineRun = (this._outlineRun || 0) + 1
+    const publish = (items) => this.previewView.setOutline(items, items.length ? '' : 'No numbered headings found.')
+    const failed = (e) => this.previewView.setOutline([], `The outline could not be built: ${e.message}`)
+    if (!this.previewView.outlineOpen) {
+      // Closed: background work in small slices (see OutlineCache.headingsInBackground)
+      this.outlineCache.headingsInBackground(specRoot, files, readFile, () => run === this._outlineRun)
+        .then(items => { if (items) publish(items) }, failed)
       return
     }
-    this.previewView.setOutline(items, items.length ? '' : 'No numbered headings found.')
+    try {
+      publish(this.outlineCache.headings(specRoot, files, readFile))
+    } catch (e) {
+      failed(e)
+    }
   }
 
-  /** refreshOutline() after a short delay (coalesces typing and file switches). */
+  /**
+   * refreshOutline() after a short delay (coalesces typing and file switches). While the
+   * outline is closed, it is prepared later in the background, so it is ready when opened.
+   */
   refreshOutlineSoon(delay = 300) {
-    if (!this.previewView || !this.previewView.outlineOpen) return
+    if (!this.previewView) return
+    if (!this.previewView.outlineOpen) delay = Math.max(delay, OUTLINE_BACKGROUND_DELAY_MS)
     if (this._outlineTimer) clearTimeout(this._outlineTimer)
     this._outlineTimer = setTimeout(() => {
       this._outlineTimer = null
@@ -418,6 +434,9 @@ class PreviewManager {
     const state = this.state
     if (!state.panel) return
     state._changeSeek = null
+    // The editor follows the jump, as after a click on the header buttons (also when the
+    // shortcut is pressed in the editor); the next keyboard/mouse action there takes over again.
+    state.lastFocusedIsEditor = false
     state.panel.webview.postMessage({ type: 'gotoChange', direction })
   }
 
@@ -435,6 +454,31 @@ class PreviewManager {
     if (canSlide) {
       state._changeSeek = direction
       vscode.window.setStatusBarMessage('SpecPress: searching for the next tracked change…', 2000)
+      // Jump directly to the next file with changes if it is not adjacent (one render
+      // instead of moving the window file by file); none: done.
+      if (!state._loadingContext && state.changeTrackingCommit) {
+        const specRoot = this.config.getSpecRootForFile(state.currentEditor.document.uri.fsPath)
+        const idx = nextChangedFileIndex(state, specRoot, direction)
+        if (idx === -1) {
+          state._changeSeek = null
+          vscode.window.setStatusBarMessage(direction > 0
+            ? 'SpecPress: no further tracked changes below'
+            : 'SpecPress: no further tracked changes above', 4000)
+          return
+        }
+        const adjacent = direction > 0 ? idx === state.contextEndIdx + 1 : idx === state.contextStartIdx - 1
+        if (idx !== null && !adjacent) {
+          const files = state.contextFiles
+          const win = initialWindow(files, idx, makeSizeOf())
+          state._loadingContext = true
+          state.contextStartIdx = Math.min(win.start, Math.max(0, idx - 1))
+          state.contextEndIdx = Math.max(win.end, Math.min(files.length - 1, idx + 1))
+          // Start the search in the unchanged file before (down) / after (up) the target
+          state.pendingScrollTarget = { file: files[direction > 0 ? idx - 1 : idx + 1], line: 0 }
+          this.renderContextPreview()
+          return
+        }
+      }
       const wasLoading = state._loadingContext
       this.slideContextWindow(direction > 0 ? 'down' : 'up', message)
       // A reload already in progress picks up the pending search on webviewReady
@@ -503,7 +547,15 @@ class PreviewManager {
     try {
       const text = content || fs.readFileSync(filePath, 'utf8')
       const data = JSON.parse(text)
-      const crHtml = renderCRCoverPageHTML(data)
+      // Clauses affected, Current version: derived in the background, then shown (crClauses.js)
+      const specRoot = this.config.getSpecRootForFile(filePath) || path.dirname(path.dirname(filePath))
+      let repoRoot = null
+      try { repoRoot = getRepoRoot(specRoot) } catch (e) { /* no git: the value of the file */ }
+      updateLatestDerived(data, { repoRoot, specRoot }, () => {
+        const ed = this.state.currentEditor
+        if (this.state.panel && ed && ed.document.uri.fsPath === filePath) this.state.panel.webview.html = this.buildCRPreviewHtml(filePath, ed.document.getText())
+      })
+      const crHtml = renderCRCoverPageHTML(withLatestDerived(data, specRoot))
       if (!crHtml) return '<html><body><p>Invalid CR cover page data</p></body></html>'
       this.ensureHandler()
       return this.state.handler.wrapHtml(crHtml)

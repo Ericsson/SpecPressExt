@@ -183,3 +183,68 @@ describe('DOCX of reduced versions', () => {
     }
   })
 })
+
+describe('changedClauses', () => {
+  const { changedClauses } = require('../../../lib/common/changedSections')
+
+  test('the numbers of the changed (sub-)sections, in document order', () => {
+    const current = {
+      ...BASE,
+      '05_Arch/01_One.md': '## x.x One\n\nOne intro.\n\n### x.x.1 A\n\nText A changed.\n\n### x.x.2 B\n\nText B.\n',
+      '05_Arch/02_Two.md': '## x.x Two\n\n### x.x.1 C\n\nText C.\n\n### x.x.2 D\n\nText D changed.\n',
+    }
+    assert.deepStrictEqual(changedClauses([spec(BASE), spec(current)], { specRoot: ROOT }), ['5.1.1', '5.2.2'])
+  })
+
+  test('added sections with their new number, removed ones with the number in the base', () => {
+    const current = {
+      ...BASE,
+      '05_Arch/01_One.md': '## x.x One\n\nOne intro.\n\n### x.x.1 A\n\nText A.\n\n### x.x.2 B\n\nText B.\n\n### x.x.3 New\n\nNew text.\n',
+      '05_Arch/02_Two.md': '## x.x Two\n\n### x.x.1 C\n\nText C.\n',
+    }
+    assert.deepStrictEqual(changedClauses([spec(BASE), spec(current)], { specRoot: ROOT }), ['5.1.3', '5.2.2'])
+  })
+
+  test('no changes: no clauses', () => {
+    assert.deepStrictEqual(changedClauses([spec(BASE), spec(BASE)], { specRoot: ROOT }), [])
+  })
+
+  test('a clause whose subsections all changed is listed instead of them, also over several levels', () => {
+    const oneChanged = {
+      ...BASE,
+      '05_Arch/01_One.md': '## x.x One\n\nOne intro.\n\n### x.x.1 A\n\nText A changed.\n\n### x.x.2 B\n\nText B changed.\n',
+    }
+    assert.deepStrictEqual(changedClauses([spec(BASE), spec(oneChanged)], { specRoot: ROOT }), ['5.1'])
+    const bothChanged = {
+      ...oneChanged,
+      '05_Arch/02_Two.md': '## x.x Two\n\n### x.x.1 C\n\nText C changed.\n\n### x.x.2 D\n\nText D changed.\n',
+    }
+    assert.deepStrictEqual(changedClauses([spec(BASE), spec(bothChanged)], { specRoot: ROOT }), ['5'])
+  })
+})
+
+describe('changedFiles', () => {
+  const { changedFiles } = require('../../../lib/common/changedSections')
+  const abs = (rel) => path.join(ROOT, rel)
+
+  test('the files with changed sections, in document order', () => {
+    const current = {
+      ...BASE,
+      '06_Proc.md': '# x Proc\n\nProc text changed.\n',
+      '01_Scope.md': '# x Scope\n\nScope text changed.\n',
+    }
+    assert.deepStrictEqual(changedFiles([spec(BASE), spec(current)], { specRoot: ROOT }), [abs('01_Scope.md'), abs('06_Proc.md')])
+  })
+
+  test('a removed section counts for the file where it was; no changes: none', () => {
+    const current = { ...BASE, '05_Arch/02_Two.md': '## x.x Two\n\n### x.x.1 C\n\nText C.\n' }
+    assert.deepStrictEqual(changedFiles([spec(BASE), spec(current)], { specRoot: ROOT }), [abs('05_Arch/02_Two.md')])
+    assert.deepStrictEqual(changedFiles([spec(BASE), spec(BASE)], { specRoot: ROOT }), [])
+  })
+
+  test('a removed file counts for the file before it', () => {
+    const current = { ...BASE }
+    delete current['05_Arch/02_Two.md']
+    assert.deepStrictEqual(changedFiles([spec(BASE), spec(current)], { specRoot: ROOT }), [abs('05_Arch/01_One.md')])
+  })
+})

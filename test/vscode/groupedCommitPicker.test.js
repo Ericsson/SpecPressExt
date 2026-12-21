@@ -75,6 +75,21 @@ const vscodeMock = {
   }
 }
 vscodeMock.window.createQuickPick.allReturned = []
+
+/**
+ * Waits until the n-th QuickPick since the last reset has been created: pickCommit lists the
+ * branches with git (asynchronously) before it shows a picker.
+ */
+async function quickPick(n) {
+  const created = vscodeMock.window.createQuickPick.allReturned
+  const deadline = Date.now() + 15000
+  while (created.length < n) {
+    if (Date.now() > deadline) throw new Error(`QuickPick ${n} was not shown`)
+    await new Promise(r => setTimeout(r, 10))
+  }
+  return created[n - 1]
+}
+
 const origResolve = Module._resolveFilename
 Module._resolveFilename = function (request, ...args) {
   if (request === 'vscode') return 'vscode'
@@ -143,13 +158,13 @@ test('getCurrentBranch returns null on detached HEAD', () => {
   } finally { cleanup(repo) }
 })
 
-test('getAllBranchesInfo returns name, hash, and date for every local branch', () => {
+testAsync('getAllBranchesInfo returns name, hash, and date for every local branch', async () => {
   const repo = makeRepo()
   try {
     commit(repo, 'a', 'c1')
     run(repo, 'git checkout -q -b feature')
     commit(repo, 'b', 'c2')
-    const branches = getAllBranchesInfo(repo)
+    const branches = await getAllBranchesInfo(repo)
     const names = branches.map(b => b.name).sort()
     assert.deepStrictEqual(names, ['feature', 'main'])
     branches.forEach(b => {
@@ -159,36 +174,36 @@ test('getAllBranchesInfo returns name, hash, and date for every local branch', (
   } finally { cleanup(repo) }
 })
 
-test('getCurrentBranchInfo resolves the current branch tip hash from a pre-fetched branch list', () => {
+testAsync('getCurrentBranchInfo resolves the current branch tip hash from a pre-fetched branch list', async () => {
   const repo = makeRepo()
   try {
     commit(repo, 'a', 'c1')
     const expectedHash = execSync('git rev-parse HEAD', { cwd: repo, encoding: 'utf8' }).trim()
-    const allBranches = getAllBranchesInfo(repo)
+    const allBranches = await getAllBranchesInfo(repo)
     const info = getCurrentBranchInfo(repo, allBranches)
     assert.deepStrictEqual(info, { name: 'main', hash: expectedHash })
   } finally { cleanup(repo) }
 })
 
-test('listOtherBranches excludes the current branch', () => {
+testAsync('listOtherBranches excludes the current branch', async () => {
   const repo = makeRepo()
   try {
     commit(repo, 'a', 'c1')
     run(repo, 'git checkout -q -b feature')
     commit(repo, 'b', 'c2')
-    const others = listOtherBranches(repo, 'feature')
+    const others = await listOtherBranches(repo, 'feature')
     assert.deepStrictEqual(others, ['main'])
   } finally { cleanup(repo) }
 })
 
-test('findParentBranch identifies the branch sharing a merge-base with the current branch', () => {
+testAsync('findParentBranch identifies the branch sharing a merge-base with the current branch', async () => {
   const repo = makeRepo()
   try {
     commit(repo, 'a', 'c1 on main')
     commit(repo, 'b', 'c2 on main')
     run(repo, 'git checkout -q -b feature')
     commit(repo, 'c', 'c3 on feature')
-    const result = findParentBranch(repo, 'feature', ['main'])
+    const result = await findParentBranch(repo, 'feature', ['main'])
     assert.ok(result)
     assert.strictEqual(result.branch, 'main')
     const mergeBaseSubject = execSync(`git log -1 --format=%s ${result.mergeBase}`, { cwd: repo, encoding: 'utf8' }).trim()
@@ -196,7 +211,7 @@ test('findParentBranch identifies the branch sharing a merge-base with the curre
   } finally { cleanup(repo) }
 })
 
-test('findParentBranch tries the next candidate when the first has unrelated history', () => {
+testAsync('findParentBranch tries the next candidate when the first has unrelated history', async () => {
   const repo = makeRepo()
   try {
     commit(repo, 'a', 'c1 on main')
@@ -211,26 +226,26 @@ test('findParentBranch tries the next candidate when the first has unrelated his
 
     // "orphan-branch" is more recently committed than "main", but has no merge-base
     // with "feature", so findParentBranch must fall through to the next candidate.
-    const result = findParentBranch(repo, 'feature', ['orphan-branch', 'main'])
+    const result = await findParentBranch(repo, 'feature', ['orphan-branch', 'main'])
     assert.ok(result)
     assert.strictEqual(result.branch, 'main')
   } finally { cleanup(repo) }
 })
 
-test('findParentBranch returns null when no candidate branches exist', () => {
+testAsync('findParentBranch returns null when no candidate branches exist', async () => {
   const repo = makeRepo()
   try {
     commit(repo, 'a', 'c1')
-    assert.strictEqual(findParentBranch(repo, 'main', []), null)
+    assert.strictEqual(await findParentBranch(repo, 'main', []), null)
   } finally { cleanup(repo) }
 })
 
-test('getBranchLog returns commits newest-first with ref decorations', () => {
+testAsync('getBranchLog returns commits newest-first with ref decorations', async () => {
   const repo = makeRepo()
   try {
     commit(repo, 'a', 'c1')
     commit(repo, 'b', 'c2')
-    const log = getBranchLog(repo, 'main', 10)
+    const log = await getBranchLog(repo, 'main', 10)
     assert.deepStrictEqual(log.map(e => e.subject), ['c2', 'c1'])
     assert.ok(log[0].refNames.includes('main'), 'HEAD commit should be decorated with its branch')
   } finally { cleanup(repo) }
@@ -248,7 +263,7 @@ test('isLikelyProtectedBranch recognizes common mainline branch names', () => {
 
 console.log('\nbuildBranchStepItems (step 1)')
 
-test('pins HEAD and BRANCH POINT, then lists branches with current/parent/protected tags', () => {
+testAsync('pins HEAD and BRANCH POINT, then lists branches with current/parent/protected tags', async () => {
   const repo = makeRepo()
   try {
     commit(repo, 'a', 'c1 on main')
@@ -257,7 +272,7 @@ test('pins HEAD and BRANCH POINT, then lists branches with current/parent/protec
     commit(repo, 'c', 'c3 on feature')
     commit(repo, 'd', 'c4 on feature')
 
-    const { items, current, parent } = buildBranchStepItems(repo)
+    const { items, current, parent } = await buildBranchStepItems(repo)
     assert.strictEqual(current.name, 'feature')
     assert.strictEqual(parent.branch, 'main')
 
@@ -284,7 +299,7 @@ test('pins HEAD and BRANCH POINT, then lists branches with current/parent/protec
   } finally { cleanup(repo) }
 })
 
-test('falls back to a flat commit list when there are no branches at all (detached HEAD, no local branches)', () => {
+testAsync('falls back to a flat commit list when there are no branches at all (detached HEAD, no local branches)', async () => {
   const repo = makeRepo()
   try {
     commit(repo, 'a', 'c1')
@@ -292,7 +307,7 @@ test('falls back to a flat commit list when there are no branches at all (detach
     run(repo, `git checkout -q ${hash}`)
     run(repo, 'git branch -D main')
 
-    const { items, current, parent } = buildBranchStepItems(repo)
+    const { items, current, parent } = await buildBranchStepItems(repo)
     assert.strictEqual(current, null)
     assert.strictEqual(parent, null)
     assert.strictEqual(items.filter(i => i.kind === vscodeMock.QuickPickItemKind.Separator).length, 0)
@@ -300,11 +315,11 @@ test('falls back to a flat commit list when there are no branches at all (detach
   } finally { cleanup(repo) }
 })
 
-test('works on a single-branch repo (no parent branch to detect)', () => {
+testAsync('works on a single-branch repo (no parent branch to detect)', async () => {
   const repo = makeRepo()
   try {
     commit(repo, 'a', 'only commit')
-    const { items, current, parent } = buildBranchStepItems(repo)
+    const { items, current, parent } = await buildBranchStepItems(repo)
     assert.strictEqual(current.name, 'main')
     assert.strictEqual(parent, null)
     assert.ok(!items.some(i => i.label && i.label.includes('BRANCH POINT')))
@@ -347,7 +362,7 @@ testAsync('pasted hash is used even though the pinned "Local files" item is stil
     // Simulate: picker just opened, "None"/"Local files" are alwaysShow so VS Code
     // leaves one of them as the default active item; the user pastes an unrelated
     // commit hash into the box without touching the arrow keys.
-    const qp = vscodeMock.window.createQuickPick.lastReturned
+    const qp = await quickPick(1)
     assert.ok(qp, 'test mock should have captured the created QuickPick')
     qp.activeItems = [qp.items.find(i => i.commitRef === '')] // "Local files" still active
     qp.value = hash
@@ -366,7 +381,7 @@ testAsync('pressing Enter on the pinned HEAD item selects the current branch tip
 
     vscodeMock.window.createQuickPick.allReturned = []
     const promise = pickCommit(repo, 'Select version', { localFilesOption: true })
-    const qp = vscodeMock.window.createQuickPick.lastReturned
+    const qp = await quickPick(1)
     const headItem = qp.items.find(i => i.label.includes('HEAD of current branch'))
     assert.ok(headItem, 'HEAD pin should be present for a repo with a branch')
     qp.activeItems = [headItem]
@@ -384,7 +399,7 @@ testAsync('cancelling step 1 (hide without accept) resolves to null', async () =
     commit(repo, 'a', 'c1')
     vscodeMock.window.createQuickPick.allReturned = []
     const promise = pickCommit(repo, 'Select version', { localFilesOption: true })
-    const qp = vscodeMock.window.createQuickPick.lastReturned
+    const qp = await quickPick(1)
     qp._hide()
     const result = await promise
     assert.strictEqual(result, null)
@@ -406,7 +421,7 @@ testAsync('picking a branch item opens a second picker scoped to that branch, an
     const promise = pickCommit(repo, 'Select version', { localFilesOption: true })
 
     // Step 1: pick the "main" branch item (not one of the pinned HEAD/BRANCH POINT items).
-    const qp1 = vscodeMock.window.createQuickPick.lastReturned
+    const qp1 = await quickPick(1)
     const branchItem = qp1.items.find(i => i.branchRef === 'main')
     assert.ok(branchItem, 'branch item for "main" should be present')
     qp1.activeItems = [branchItem]
@@ -417,7 +432,7 @@ testAsync('picking a branch item opens a second picker scoped to that branch, an
     await new Promise(r => setImmediate(r))
 
     // Step 2: a new QuickPick should have been created, scoped to commits on "main".
-    const qp2 = vscodeMock.window.createQuickPick.lastReturned
+    const qp2 = await quickPick(2)
     assert.notStrictEqual(qp2, qp1, 'step 2 should use a fresh QuickPick instance')
     assert.ok(qp2.items.length >= 2, 'step 2 should list commits from the chosen branch')
     const latestItem = qp2.items.find(i => i.commitRef === expectedHash)
@@ -441,7 +456,7 @@ testAsync('cancelling step 2 returns to step 1 instead of cancelling the whole p
     vscodeMock.window.createQuickPick.allReturned = []
     const promise = pickCommit(repo, 'Select version', { localFilesOption: true })
 
-    const qp1 = vscodeMock.window.createQuickPick.lastReturned
+    const qp1 = await quickPick(1)
     const branchItem = qp1.items.find(i => i.branchRef === 'main')
     qp1.activeItems = [branchItem]
     qp1.value = ''
@@ -449,12 +464,12 @@ testAsync('cancelling step 2 returns to step 1 instead of cancelling the whole p
     await new Promise(r => setImmediate(r))
 
     // Cancel step 2 (e.g. pressing Escape).
-    const qp2 = vscodeMock.window.createQuickPick.lastReturned
+    const qp2 = await quickPick(2)
     qp2._hide()
     await new Promise(r => setImmediate(r))
 
     // We should be back at a (new) step-1 picker, not resolved yet.
-    const qp3 = vscodeMock.window.createQuickPick.lastReturned
+    const qp3 = await quickPick(3)
     assert.notStrictEqual(qp3, qp2, 'returning from step 2 should re-show step 1')
     const headItem = qp3.items.find(i => i.label.includes('HEAD of current branch'))
     qp3.activeItems = [headItem]
@@ -464,6 +479,28 @@ testAsync('cancelling step 2 returns to step 1 instead of cancelling the whole p
     const result = await promise
     assert.strictEqual(result, expectedHash)
   } finally { cleanup(repo) }
+})
+
+testAsync('pickCommit uses the branch list prepared in the background until it is invalidated', async () => {
+  const { prefetchBranchStep, invalidateBranchStep } = require('../../src/vscode/helpers')
+  const repo = makeRepo()
+  try {
+    commit(repo, 'a', 'c1')
+    await prefetchBranchStep(repo)
+    run(repo, 'git branch later') // not in the prepared list
+    const labels = async () => {
+      vscodeMock.window.createQuickPick.allReturned = []
+      const promise = pickCommit(repo, 'Select version')
+      const qp = await quickPick(1)
+      const out = qp.items.map(i => i.label)
+      qp._hide()
+      await promise
+      return out
+    }
+    assert.ok(!(await labels()).some(l => l.includes('later')), 'prepared list used')
+    invalidateBranchStep(repo)
+    assert.ok((await labels()).some(l => l.includes('later')), 'read again after a ref change')
+  } finally { invalidateBranchStep(repo); cleanup(repo) }
 })
 
 runAsyncTests().then(() => {

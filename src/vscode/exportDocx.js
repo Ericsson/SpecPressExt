@@ -5,6 +5,7 @@ const { getRepoRoot, createCommitResolver, cleanupDiagramCache, collectFiles, co
 const { collectFilesFromUris, collectFilesFromCommitUris, insertOmittedMarkers, makeMermaidRenderer, formatExportTimestamp, showExportNotification, warnIfMscgenMissing, resolveGitRef } = require('./helpers')
 const { resolveCoverPage } = require('./coverPageSelector')
 const { confirmLinksBeforeExport } = require('./linkCheck')
+const { withDerivedCRFields } = require('./crClauses')
 
 const DEBUG_MODE = false
 
@@ -91,9 +92,15 @@ async function runDocxExport(state, config, context, o) {
   }
 
   const specRoot = config.getSpecRootForFile(firstFiles[0])
-  const cover = await resolveCoverPage(config, specRoot || config.findSpecRootFor(firstFiles[0]), o.coverPage)
+  // CR cover page: the CR meta data of the exported (newest) version, also of another branch
+  const cover = await resolveCoverPage(config, specRoot || config.findSpecRootFor(firstFiles[0]), o.coverPage,
+    { repoRoot, ref: versions[versions.length - 1].commitInput || '' })
   if (!cover) return false
-  const { frontPageData, crCoverPageData } = cover
+  const { frontPageData } = cover
+  // CR cover page: derived Clauses affected and Current version (crClauses.js)
+  const crCoverPageData = cover.crCoverPageData && await withDerivedCRFields(cover.crCoverPageData, {
+    repoRoot, specRoot: specRoot || config.findSpecRootFor(firstFiles[0]), revision: versions[versions.length - 1].commitInput || null,
+  })
 
   // Omitted-section placeholders are inserted unless the entire specification is exported
   const withMarkers = !config.isSpecRootSelection(uris)

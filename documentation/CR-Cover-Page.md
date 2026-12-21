@@ -66,7 +66,7 @@ history/
 ```json
 {
   "Specification": "38.413",
-  "Current version": "17.5.0",
+  "Release": 17,
   "CR": "0123",
   "Title": "Correction to handover procedure",
   "Category": "A",
@@ -92,7 +92,6 @@ history/
     "CN": true
   },
   "Consequences if not approved": "Implementations may interpret the specification differently...",
-  "Clauses affected": "8.3.1, 8.3.2, 9.1",
   "Other specs affected": {
     "Other core specifications": "TS 38.423 CR 0456",
     "Test specifications": "",
@@ -113,7 +112,7 @@ history/
 | `Specification` | string | **Yes** | TS/TR number | `"38.413"` |
 | `CR` | string/number | **Yes** | 4-digit CR number | `"0123"` or `123` |
 | `rev` | string/number | No | Revision number (0 = "-") | `"1"` or `1` |
-| `Current version` | string | **Yes** | Specification version | `"17.5.0"` |
+| `Release` | integer | **Yes** | Target 3GPP release (shown as Rel-N) | `17` |
 | `Title` | string | **Yes** | Short CR description (max 200 chars) | `"Correction to..."` |
 
 ### Source and Work Items
@@ -123,7 +122,7 @@ history/
 | `Source to WG` | string[] | No | Source companies for WG submission |
 | `Source to TSG` | string[] | No | Source companies for TSG submission |
 | `Work item code` | string[] | No | Related work item codes |
-| `Date` | string | No | CR submission date (YYYY-MM-DD) |
+| `Date` | string | No | CR date (YYYY-MM-DD); if absent, the date of the last commit of the CR branch (see below) |
 
 ### Classification
 
@@ -156,7 +155,30 @@ history/
 | `Reason for change` | string | **Yes** | Detailed explanation of why the change is needed |
 | `Summary of change` | string | **Yes** | Concise summary of what is being changed |
 | `Consequences if not approved` | string | No | Impact if the CR is not approved |
-| `Clauses affected` | string | No | List of affected sections (e.g., "8.3.1, 9.1") |
+
+#### Current version (derived)
+
+`Current version` is not written in `CRxxxx.json`: SpecPress derives it from `Release` and the version tags of the repository. It is the latest version tag (`x.y.z`, e.g. `20.2.0`; TDoc tags such as `R2-2501234` are ignored) reachable from the release branch:
+
+- the branch `Rel-<Release>` (local, else the remote-tracking branch, e.g. `origin/Rel-20`);
+- if that branch does not exist yet (work on a new release has started, but no version of it is published), the previous release `Rel-<Release-1>`, and so on;
+- if no release branch exists, *main* (or *master*).
+
+The cover page shows the derived version in the preview, in the HTML and DOCX exports and in the CI pipeline's exports. When a CR is merged, the `finalize-cr` CI job writes it into the approved `CR####.json`. Without git (or without a version tag), the cover page shows the value of the file, if any. The Release section of the preview side bar warns if the latest version is not merged into the CR branch yet.
+
+#### Date (derived if absent)
+
+`Date` is optional. If `CRxxxx.json` has none, the cover page shows the date of the last commit of the CR branch (in the preview and in exports of the working copy: of the current commit, HEAD; in exports of another version: of that commit). When a CR is merged, the `finalize-cr` CI job writes the date of the last commit of the merged CR branch into the approved `CR####.json`. A date given in the file is always kept.
+
+#### Clauses affected (computed)
+
+`Clauses affected` is not written in `CRxxxx.json`: SpecPress computes it from the specification itself. These are the clauses (section numbers) that differ between the **branch point** of the CR branch with its target release and the CR's version, in document order:
+
+- added and changed clauses with their new number, removed clauses with their number before the change;
+- a clause whose subsections all changed is listed instead of them (e.g. `5.3` instead of `5.3.1, 5.3.2`);
+- target release: the `Release` field, else the release of `Current version`, else *main*; the branch point is the merge-base with that branch (as for the DIFF in the CI pipeline, also after merging the release into the CR branch).
+
+The cover page shows the computed clauses in the preview, in the extension's HTML and DOCX exports (for the exported version) and in the CI pipeline's DIFF exports. When a CR is merged, the `finalize-cr` CI job writes them into the approved `CR####.json` (`Clauses affected`), where the change history table (`{ChangeHistory}`) shows them. Without git (or without a target branch), the cover page shows the value of the file, if any. The CLI `node lib/cli/cr-fields.js --spec-root <dir> --cr <file> [--base <ref>] [--revision <ref>] [--date-of <ref>] [--write]` prints the derived fields (`Current version`, `Date`; `Clauses affected` with `--base`) and, with `--write`, writes them into the file.
 
 #### Markdown in the long text fields
 
@@ -221,7 +243,7 @@ The following work item codes are predefined for 6G studies:
 {
   "TDoc Number": "RP-240123",
   "Specification": "38.413",
-  "Current version": "17.5.0",
+  "Release": 17,
   "CR": "0123",
   "rev": "1",
   "Title": "Correction to handover procedure",
@@ -239,7 +261,6 @@ The following work item codes are predefined for 6G studies:
   "Reason for change": "The current specification text in clause 8.3.1 is ambiguous regarding the handling of handover failures. This has led to different interpretations by implementers, causing interoperability issues in multi-vendor networks.",
   "Summary of change": "Add clarification text to clause 8.3.1 specifying that the source eNB shall maintain the UE context for 5 seconds after handover failure before releasing resources. Update the related procedure description in clause 8.3.2.",
   "Consequences if not approved": "Implementations will continue to interpret the specification differently, leading to interoperability issues and potential call drops in handover scenarios.",
-  "Clauses affected": "8.3.1, 8.3.2, 9.1",
   "Other specs affected": {
     "Other core specifications": "TS 38.423 CR 0456",
     "Test specifications": "",
@@ -334,7 +355,7 @@ Pattern: `[0-9]{2}\.[0-9]{3}(-[0-9])?`
 Examples: `38.413`, `24.501-1`
 
 ### Current version
-Pattern: `[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,2}`
+Pattern: `[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,2}` (derived, only present in approved `CR####.json`)
 
 Examples: `17.5.0`, `18.0.0`
 

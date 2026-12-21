@@ -51,6 +51,7 @@ const config = {
   findSpecRootFor: () => spec,
   isInsideSpecRoot: (p) => p.startsWith(spec),
   loadFrontPageData: () => ({ title: 'x' }),
+  getTdocPattern: () => null,
   getExportFolder: (last) => last || path.join(root, 'out'),
   wsRoot: root,
 }
@@ -87,9 +88,9 @@ function makeForm() {
     assert.deepStrictEqual(form.settings.versions.map(v => v.ref), [''])
   })
 
-  await test('"SpecPress: Export" from the Explorer preselects "Selected files" and shows the form', () => {
+  await test('"SpecPress: Export" from the Explorer preselects "Selected files" and shows the form', async () => {
     const { form, posted } = makeForm()
-    form.showForSelection([uri(path.join(spec, '05 Arch'))], 'html')
+    await form.showForSelection([uri(path.join(spec, '05 Arch'))], 'html')
     const show = posted.find(m => m.type === 'spExportShow')
     assert.ok(show, 'form shown')
     assert.strictEqual(show.data.settings.scope, 'selection')
@@ -98,9 +99,9 @@ function makeForm() {
     assert.deepStrictEqual(form.targetUris('selection').map(u => u.fsPath), [path.join(spec, '05 Arch')])
   })
 
-  await test('form data: branches (this branch first), cover page options, folder and proposed file name', () => {
+  await test('form data: branches (this branch first), cover page options, folder and proposed file name', async () => {
     const { form } = makeForm()
-    const d = form.data(true)
+    const d = await form.data(true)
     assert.strictEqual(d.hasGit, true)
     assert.strictEqual(d.branches[0].kind, 'current')
     assert.ok(/^This branch \(.+\)$/.test(d.branches[0].label), d.branches[0].label)
@@ -111,7 +112,7 @@ function makeForm() {
 
   await test('step 2: the versions of a branch with their tags; unknown branch names are not passed to git', async () => {
     const { form, posted } = makeForm()
-    const branch = form.data(true).branches[0].name
+    const branch = (await form.data(true)).branches[0].name
     await form.handle({ type: 'spExportBranch', branch })
     const m = posted.pop()
     assert.strictEqual(m.type, 'spExportVersions')
@@ -120,19 +121,54 @@ function makeForm() {
     assert.deepStrictEqual(posted.pop().versions, [])
   })
 
-  await test('branch order: this branch, main branch, release branches by number, then the others', () => {
+  await test('versions of a branch: only its own commits (first parent), or also those merged in', async () => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-exportform-merge-'))
+    const g = (...a) => execFileSync('git', a, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    const commitFile = (name, msg) => { fs.writeFileSync(path.join(repo, name), msg); g('add', '-A'); g('commit', '-q', '-m', msg) }
+    try {
+      g('init', '-q', '-b', 'main'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't'); g('config', 'commit.gpgsign', 'false')
+      commitFile('a.md', 'main 1')
+      g('switch', '-q', '-c', 'feature')
+      commitFile('f.md', 'feature 1')
+      g('switch', '-q', 'main')
+      commitFile('b.md', 'main 2')
+      g('switch', '-q', 'feature')
+      g('merge', '-q', '--no-edit', 'main')
+      commitFile('g.md', 'feature 2')
+      const { listBranchVersions } = require('../../src/vscode/helpers')
+      const subjects = async (firstParent) => (await listBranchVersions(repo, 'feature', 200, { firstParent })).map(v => v.subject)
+      const own = await subjects(true)
+      const all = await subjects(false)
+      assert.ok(!own.includes('main 2'), 'commit merged in from main left out: ' + own.join(' | '))
+      assert.ok(own.includes('feature 1') && own.includes('feature 2'), own.join(' | '))
+      assert.ok(own.some(s => s.startsWith('Merge')), 'the merge commit itself is listed')
+      assert.ok(all.includes('main 2'), 'all commits: ' + all.join(' | '))
+      // Created from main: the list ends at the branch point ("main 1"), older commits of main are left out
+      commitFile('c.md', 'main 0') // (just another file on feature, to have more history)
+      const withBase = await listBranchVersions(repo, 'feature', 200, { firstParent: true, baseBranches: ['main'] })
+      const last = withBase[withBase.length - 1]
+      assert.strictEqual(last.subject, 'main 1')
+      assert.strictEqual(last.branchPoint, true)
+      assert.ok(!withBase.some(v => v.subject === 'main 2'), withBase.map(v => v.subject).join(' | '))
+      assert.strictEqual(withBase.filter(v => v.branchPoint).length, 1)
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true })
+    }
+  })
+
+  await test('branch order: this branch, main branch, release branches by number, then the others', async () => {
     git('branch', 'main'); git('branch', 'Rel-21'); git('branch', 'Rel-20'); git('branch', 'feature-x')
     const { listBranchChoices } = require('../../src/vscode/helpers')
-    const names = listBranchChoices(root).map(b => [b.kind, b.label])
+    const names = (await listBranchChoices(root)).map(b => [b.kind, b.label])
     const current = git('rev-parse', '--abbrev-ref', 'HEAD')
     assert.deepStrictEqual(names.slice(0, 1), [['current', `This branch (${current})`]])
     const rest = names.slice(1).map(n => n[1])
     assert.deepStrictEqual(rest.slice(0, 3), current === 'main' ? ['Rel-20', 'Rel-21', 'feature-x'] : ['Main branch (main)', 'Rel-20', 'Rel-21'])
   })
 
-  await test('proposed file names as before: single version with hash, DIFF with both versions', () => {
+  await test('proposed file names as before: single version with hash, DIFF with both versions', async () => {
     const { form } = makeForm()
-    form.data(true)
+    await form.data(true)
     assert.ok(form.suggestName({ format: 'docx', versions: [{ ref: 'v1' }], coverPage: 'none' }).endsWith(` Export_${short}.docx`))
     assert.ok(form.suggestName({ format: 'html', versions: [{ ref: 'v1' }, { ref: '' }], coverPage: 'none' }).endsWith(` DIFF_${short}_vs_local.html`))
     assert.ok(form.suggestName({ format: 'docx', versions: [{ ref: 'v1' }, { ref: '' }], coverPage: 'none' }).endsWith(` DIFF_${short}_local.docx`))
@@ -161,6 +197,71 @@ function makeForm() {
     await form.handle({ type: 'spExportPickFolder', folder: path.join(spec, 'not', 'there') })
     assert.deepStrictEqual(starts, [spec, spec])
     assert.strictEqual(form.settings.folder, path.join(root, 'picked'), 'the chosen folder is kept')
+  })
+
+  await test('CR cover page from the exported version: a CR branch exported from another branch', async () => {
+    // A CR branch with CRxxxx.json; the working copy stays on the other branch
+    git('switch', '-q', '-c', 'CR0007-x')
+    fs.mkdirSync(path.join(spec, 'history'), { recursive: true })
+    fs.writeFileSync(path.join(spec, 'history', 'CRxxxx.json'), JSON.stringify({ CR: 7, Title: 'T', Release: 20, Specification: '38.413' }))
+    git('add', '-A'); git('commit', '-q', '-m', 'CR data')
+    const crCommit = git('rev-parse', 'HEAD')
+    git('switch', '-q', '-')
+    assert.ok(!fs.existsSync(path.join(spec, 'history', 'CRxxxx.json')))
+
+    const { form, posted } = makeForm()
+    let d = await form.data(true)
+    assert.deepStrictEqual(d.coverOptions.map(o => o.value), ['none', 'standard'], 'working copy: no CR meta data')
+    const s = form.settings
+    s.versions = [{ ref: crCommit, label: 'CR' }]
+    await form.handle({ type: 'spExportChange', settings: s })
+    const cover = posted.filter(m => m.type === 'spExportCover').pop()
+    assert.deepStrictEqual(cover.options.map(o => o.value), ['none', 'standard', 'cr'])
+    assert.ok(/CR cover page \(CRxxxx\.json of [0-9a-f]{7}\)/.test(cover.options[2].label), cover.options[2].label)
+    d = await form.data()
+    assert.ok(d.coverOptions.some(o => o.value === 'cr'), 'also in the form data')
+
+    // DIFF from the working copy to the CR branch: the newest version counts
+    s.versions = [{ ref: '', label: 'Local files' }, { ref: crCommit, label: 'CR' }]
+    s.coverPage = 'cr'
+    posted.length = 0
+    await form.handle({ type: 'spExportChange', settings: s })
+    assert.ok(!posted.some(m => m.type === 'spExportCover'), 'same newest version: options unchanged, not sent again')
+    const name = posted.find(m => m.type === 'spExportName').name
+    assert.ok(/_R20-38\.413_CR0007_T\.docx$/.test(name), 'file name from the CR meta data of the commit: ' + name)
+
+    // Back to the working copy only
+    s.versions = [{ ref: '', label: 'Local files' }]
+    await form.handle({ type: 'spExportChange', settings: s })
+    assert.deepStrictEqual(posted.filter(m => m.type === 'spExportCover').pop().options.map(o => o.value), ['none', 'standard'])
+  })
+
+  await test('"CR DIFF against its target": the latest target as base, the CR branch merged into it as 1st revision', async () => {
+    const mainName = git('symbolic-ref', '--short', 'HEAD')
+    // The target (Rel-20: "Release" of the CR meta data, branch created by a test above) moves on;
+    // the CR branch (CR0007-x, from the test before) is checked out
+    git('switch', '-q', 'Rel-20')
+    fs.writeFileSync(path.join(spec, '05 Arch', '02 Other.md'), '## x.x Other\n')
+    git('add', '-A'); git('commit', '-q', '-m', 'target newer')
+    const targetHead = git('rev-parse', 'HEAD')
+    git('switch', '-q', 'CR0007-x')
+    try {
+      const { form, posted } = makeForm()
+      assert.deepStrictEqual((await form.data()).crDiff, { branch: 'CR0007-x' }, 'offered on a CR branch')
+      await form.handle({ type: 'spExportCrDiff' })
+      const s = form.settings
+      assert.strictEqual(s.versions.length, 2)
+      assert.strictEqual(s.versions[0].ref, targetHead, 'base: HEAD of the target')
+      assert.ok(/CR0007-x merged into Rel-20/.test(s.versions[1].label), s.versions[1].label)
+      assert.strictEqual(s.versions[1].author, 'CR0007')
+      assert.strictEqual(git('cat-file', '-t', s.versions[1].ref), 'commit', 'the virtual merge is a commit')
+      assert.ok(posted.some(m => m.type === 'spExportData'), 'the form shows the new versions')
+      assert.ok(/as merged into the latest/.test(posted.filter(m => m.type === 'spExportStatus').pop().text))
+    } finally {
+      git('switch', '-q', mainName)
+    }
+    const { form } = makeForm()
+    assert.strictEqual((await form.data()).crDiff, null, 'not offered on main')
   })
 
   fs.rmSync(root, { recursive: true, force: true })

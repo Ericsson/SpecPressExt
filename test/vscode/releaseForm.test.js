@@ -177,7 +177,7 @@ function makeForm(repo) {
     assert.strictEqual(g(a, 'symbolic-ref', '--short', 'HEAD'), 'Rel-21')
   })
 
-  await test('CR "Current version": warned if it is not the latest version tag of the target release, or not merged', async () => {
+  await test('CR "Current version": derived from "Release" (latest version tag, fallback to earlier releases and main); warned if not merged', async () => {
     const { checkCRVersion, versionOfTag } = require('../../src/vscode/gitBranches')
     assert.deepStrictEqual(versionOfTag('20.2.0'), [20, 2, 0])
     assert.deepStrictEqual(versionOfTag('TS38.413-v18.5.0'), [18, 5, 0])
@@ -187,36 +187,69 @@ function makeForm(repo) {
     fs.mkdirSync(c)
     g(c, 'init', '-q', '-b', 'main'); cfg(c); g(c, 'config', 'tag.gpgSign', 'false')
     write(c, 'spec/01 Intro.md', '# x Intro\n'); g(c, 'add', '-A'); commit(c, 'start')
+    g(c, 'tag', '-a', '19.0.0', '-m', 'v')
     g(c, 'branch', 'Rel-20')
-    g(c, 'checkout', '-q', 'Rel-20'); g(c, 'tag', '-a', '20.1.0', '-m', 'v'); g(c, 'tag', '-a', 'R2-2500001', '-m', 'TDoc')
+    g(c, 'checkout', '-q', 'Rel-20'); write(c, 'spec/01 Intro.md', '# x Intro 20\n'); g(c, 'add', '-A'); commit(c, 'v 20.1.0')
+    g(c, 'tag', '-a', '20.1.0', '-m', 'v'); g(c, 'tag', '-a', 'R2-2500001', '-m', 'TDoc')
     g(c, 'checkout', '-q', '-b', 'CR0007-x')
     const crJson = (o) => { write(c, 'spec/history/CRxxxx.json', JSON.stringify(o)); g(c, 'add', '-A'); commit(c, 'CR data') }
     const spec = path.join(c, 'spec')
 
-    crJson({ 'Current version': '20.1.0' })
+    crJson({ 'Current version': '1.0.0' })
     let r = await checkCRVersion(c, spec)
-    assert.strictEqual(r.target, 'Rel-20', 'target deduced from the major number of "Current version"')
-    assert.strictEqual(r.latest, '20.1.0', 'TDoc tags are ignored')
+    assert.strictEqual(r.current, null)
+    assert.ok(/has no "Release"/.test(r.problems[0]), r.problems.join(' | '))
+
+    crJson({ Release: 20, 'Current version': '1.0.0' })
+    r = await checkCRVersion(c, spec)
+    assert.strictEqual(r.target, 'Rel-20')
+    assert.strictEqual(r.current, '20.1.0', 'derived, the file value is ignored; TDoc tags are ignored')
     assert.deepStrictEqual(r.problems, [])
 
     // A new specification version is published on Rel-20
     g(c, 'checkout', '-q', 'Rel-20'); write(c, 'spec/01 Intro.md', '# x Intro v2\n'); g(c, 'add', '-A'); commit(c, 'v 20.2.0'); g(c, 'tag', '-a', '20.2.0', '-m', 'v')
     g(c, 'checkout', '-q', 'CR0007-x')
     r = await checkCRVersion(c, spec)
-    assert.strictEqual(r.problems.length, 2, r.problems.join(' | '))
-    assert.ok(/"Current version" is 20\.1\.0, but the latest version on Rel-20 is 20\.2\.0/.test(r.problems[0]))
-    assert.ok(/not merged into this branch yet\. Merge Rel-20 into it/.test(r.problems[1]))
-
-    crJson({ 'Current version': '20.2.0', Release: 20 })
-    r = await checkCRVersion(c, spec)
-    assert.strictEqual(r.problems.length, 1, 'version updated, but Rel-20 still not merged')
+    assert.strictEqual(r.current, '20.2.0')
+    assert.strictEqual(r.problems.length, 1, r.problems.join(' | '))
+    assert.ok(/not merged into this branch yet\. Merge Rel-20 into it/.test(r.problems[0]))
     g(c, 'merge', '-q', '--no-edit', 'Rel-20')
     r = await checkCRVersion(c, spec)
     assert.deepStrictEqual(r.problems, [])
 
-    crJson({ 'Current version': '19.0.0', Release: 20 })
+    // Rel-22 and Rel-21 do not exist yet: fall back to Rel-20
+    crJson({ Release: 22 })
     r = await checkCRVersion(c, spec)
-    assert.ok(r.problems.some(p => /belongs to Rel-19, but "Release" is 20/.test(p)), r.problems.join(' | '))
+    assert.strictEqual(r.target, 'Rel-20')
+    assert.strictEqual(r.current, '20.2.0')
+
+    // No release branch at or below Rel-18: fall back to main
+    crJson({ Release: 18 })
+    r = await checkCRVersion(c, spec)
+    assert.strictEqual(r.target, 'main')
+    assert.strictEqual(r.current, '19.0.0')
+
+    // The CR branch was merged into main: only that is reported (do not continue on it)
+    crJson({ Release: 18, CR: 7 })
+    g(c, 'checkout', '-q', 'main'); g(c, 'merge', '-q', '--no-ff', '--no-edit', 'CR0007-x'); g(c, 'checkout', '-q', 'CR0007-x')
+    r = await checkCRVersion(c, spec)
+    assert.deepStrictEqual(r.merged, { into: 'main', how: 'merge', cr: 'CR0007' })
+    assert.strictEqual(r.problems.length, 1, r.problems.join(' | '))
+    assert.ok(/already been merged into main \(CR0007\)\. Do not continue on it/.test(r.problems[0]), r.problems[0])
+
+    // Squash merge: main has the finalized history/CR0008.json, the branch is no ancestor
+    g(c, 'checkout', '-q', '-b', 'CR0008-y', 'Rel-20')
+    crJson({ Release: 20, CR: 8 })
+    g(c, 'checkout', '-q', 'main'); write(c, 'spec/history/CR0008.json', JSON.stringify({ CR: 8 })); g(c, 'add', '-A'); commit(c, 'finalize CR0008')
+    g(c, 'checkout', '-q', 'CR0008-y')
+    r = await checkCRVersion(c, spec)
+    assert.deepStrictEqual(r.merged, { into: 'main', how: 'number', cr: 'CR0008' })
+    assert.ok(/main already has history\/CR0008\.json/.test(r.problems[0]), r.problems[0])
+
+    // Not merged: no such notice
+    crJson({ Release: 20, CR: 9 })
+    r = await checkCRVersion(c, spec)
+    assert.strictEqual(r.merged, null)
   })
 
   fs.rmSync(tmp, { recursive: true, force: true })

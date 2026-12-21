@@ -4,6 +4,7 @@ const { exportHtml: exportHtmlCore, formatExportMessage } = require('../../lib')
 const { collectFilesFromUris, collectFilesFromCommitUris, showExportNotification, warnIfMscgenMissing } = require('./helpers')
 const { resolveCoverPage } = require('./coverPageSelector')
 const { confirmLinksBeforeExport } = require('./linkCheck')
+const { withDerivedCRFields } = require('./crClauses')
 const { repoRootOf, toVersions } = require('./exportDocx')
 
 /**
@@ -34,9 +35,14 @@ async function runHtmlExport(state, config, extensionDir, o) {
   const specRoot = config.findSpecRootFor(uris[0].fsPath)
   const sectionSpecRoot = config.getSpecRootForFile(uris[0].fsPath)
 
-  const cover = await resolveCoverPage(config, specRoot, o.coverPage)
+  // CR cover page: the CR meta data of the exported (newest) version, also of another branch
+  const cover = await resolveCoverPage(config, specRoot, o.coverPage, { repoRoot, ref: versions[versions.length - 1].commitInput || '' })
   if (!cover) return false
-  const { frontPageData, crCoverPageData } = cover
+  const { frontPageData } = cover
+  // CR cover page: derived Clauses affected, Current version and Date (crClauses.js), for the exported version
+  const crCoverPageData = cover.crCoverPageData && await withDerivedCRFields(cover.crCoverPageData, {
+    repoRoot, specRoot: sectionSpecRoot || specRoot, revision: versions[versions.length - 1].commitInput || null,
+  })
 
   // Missing linked files (images, JsonTables, ...) would make the export incomplete
   const checkVersions = versions.map(v => ({ commit: v.commitInput || null, label: v.label }))

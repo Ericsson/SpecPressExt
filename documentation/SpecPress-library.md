@@ -30,7 +30,7 @@ SpecPress includes command-line scripts for converting a set of files and/or fol
 ```bash
 node lib/cli/export-html.js <inputDir> <outputFile> [--spec-root <dir>] [--commit <ref>] [--css <file>] \
   [--mermaid-config <file>] [--mscgen-config <file>] \
-  [--front-page-data <file>] [--cr-cover-page-data <file>] [--no-embed-images]
+  [--front-page-data <file>] [--cr-cover-page-data <file>] [--clauses-base <ref>] [--no-embed-images]
 ```
 
 This collects all `.md`, `.markdown`, and `.asn` files from `<inputDir>` (recursively), converts them to a single HTML file `<outputFile>`, with all images embedded as base64 data URIs. The resulting file is fully self-contained; `--no-embed-images` copies the images to a `media/` folder next to it instead. `--commit` exports a git commit, branch or tag instead of the working copy. `--front-page-data` / `--cr-cover-page-data` add the specification front page or the CR cover page.
@@ -50,7 +50,7 @@ Generates a tracked-changes HTML file comparing two git versions. Use `local` as
 
 ```bash
 node lib/cli/export-docx.js <inputDir> <outputFile> [--spec-root <dir>] [--mermaid-config <file>] \
-  [--mscgen-config <file>] [--front-page-data <file>] [--cr-cover-page-data <file>]
+  [--mscgen-config <file>] [--front-page-data <file>] [--cr-cover-page-data <file>] [--clauses-base <ref>]
 ```
 
 This collects all spec files from `<inputDir>`, processes section numbers (if `--spec-root` is provided), renders mermaid diagrams via a headless Chromium browser, and generates a DOCX file with 3GPP-style formatting.
@@ -61,6 +61,7 @@ Options:
 - `--mermaid-config <file>` — Path to a mermaid configuration JSON file. Falls back to the built-in default.
 - `--mscgen-config <file>` — Path to an MSC-Gen configuration JSON file. Falls back to the built-in default.
 - `--front-page-data <file>` / `--cr-cover-page-data <file>` — Adds the specification front page or the CR cover page (JSON meta data).
+- `--clauses-base <ref>` — CR cover page: "Clauses affected" are the clauses changed since `<ref>` (e.g. the branch point with the target release). The DIFF tools compute them from `--base` and the (last) revision automatically. See [CR Cover Page](CR-Cover-Page.md#clauses-affected-computed).
 
 Mermaid rendering requires Chrome or Edge to be installed on the system. MSC-Gen rendering requires the [msc-generator](https://gitlab.com/msc-generator/msc-generator) CLI tool.
 
@@ -100,6 +101,30 @@ Requires Microsoft Word (Windows) or LibreOffice Writer (cross-platform) for the
 
 For full documentation, see [DOCX DIFF — CLI and CI Pipeline](DOCX-DIFF-Headless.md).
 
+### Derived Fields of a CR
+
+Prints the fields of the CR cover page that SpecPress derives:
+
+- **Current version**: the latest version tag (x.y.z) of `Rel-<release>`, else of an earlier release branch, else of *main*. The release comes from `--release` or from the `Release` field of the `--cr` file.
+- **Clauses affected** (only with `--base`): the clauses (section numbers) that differ between `--base` and `--revision` (default: the working copy).
+- **Date** (only if the CR file has none): the date of the last commit: `--date-of <ref>`, else `--revision`, else HEAD. `finalize-cr` passes the tip of the merged CR branch (the second parent of the merge commit).
+
+```bash
+node lib/cli/cr-fields.js --spec-root <dir> --release <n> [--base <ref>] [--revision <ref>] [--date-of <ref>] [--write <CR json file>]
+node lib/cli/cr-fields.js --spec-root <dir> --cr <CR json file> [--base <ref>] [--revision <ref>] [--date-of <ref>] [--write]
+```
+
+`--write` stores them as `Current version`, `Clauses affected` and `Date` in the CR meta data file (a `Date` given in the file is kept) (`--write <file>`, or the `--cr` file); used by the `finalize-cr` CI job for the approved `CR####.json`.
+
+### DIFF Versions of a CR
+
+Prints the versions for the DIFF of a CR, as used by the CI template: the base version is the latest target branch (`Rel-<Release>` of the CR meta data, else `main`; the remote-tracking branch if there is one), the 1st revision is the CR as merged into it. The merge is computed by git without changing any branch (`git merge-tree`, stored with `git commit-tree` as a commit that is on no branch; git 2.38 or later). On merge conflicts: the branch point and the CR's HEAD, with the conflicting files. For a merged CR: the target before the merge and the commit that brought the CR in (the merge commit; after a squash or rebase merge, the first commit of the target that contains all changes of the CR).
+
+```bash
+node lib/cli/cr-diff-versions.js --spec-root <dir> (--cr <CR json> | --release <n> | --target <ref>) [--head <ref>] [--name <CR branch>] [--json]
+```
+
+Output (for `eval` in a shell): `CR_DIFF_MODE` (`virtual-merge`, `conflict`, `merged`, `same` or `unavailable`), `CR_DIFF_BASE`, `CR_DIFF_REVISION`, `CR_DIFF_TARGET`, `CR_DIFF_CONFLICTS`, `CR_DIFF_MESSAGE`.
 ### Check Linked Files
 
 Checks that all files linked from the markdown files exist, without exporting: images (`![alt](path)`, also with `{width=…}`, and HTML `<img src>`), linked JsonTables (`[JsonTable](file.json)`, which must also contain valid JSON) and other relative links (`[text](path)`). Paths are resolved relative to the linking markdown file, as in the HTML and DOCX exports. External links (`https:`, `mailto:` …), anchors (`#…`) and code are not checked.

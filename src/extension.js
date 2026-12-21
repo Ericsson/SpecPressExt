@@ -7,9 +7,9 @@ const { PreviewManager } = require('./vscode/previewManager')
 const { PreviewViewProvider, VIEW_ID: PREVIEW_VIEW_ID } = require('./vscode/previewView')
 const { ExportForm } = require('./vscode/exportForm')
 const { ReleaseForm } = require('./vscode/releaseForm')
-const { NOT_CONFIGURED_MSG, pickCommit, pickVersions, resolveGitRef } = require('./vscode/helpers')
+const { NOT_CONFIGURED_MSG, pickCommit, pickVersions, resolveGitRef, prefetchBranchStep, invalidateBranchStep, getCurrentBranch } = require('./vscode/helpers')
 const { getActiveDiff, UNKNOWN: DIFF_UNKNOWN } = require('./vscode/diffEditorFollower')
-const { getRepoRoot, createCommitResolver, cleanupDiagramCache } = require('../lib')
+const { getRepoRoot, createCommitResolver, cleanupDiagramCache, collectFiles } = require('../lib')
 
 const _cleanupTimers = new Map()
 const { JsonTableEditorProvider } = require('./vscode/jsonTableEditor')
@@ -33,6 +33,7 @@ const { SectionDiagnostics } = require('./vscode/sectionDiagnostics')
 const { checkLinksCommand } = require('./vscode/linkCheck')
 const { ReferenceHoverProvider, LiveLinkCheck } = require('./vscode/referenceTools')
 const { insertReference } = require('./vscode/insertReference')
+const { invalidate: invalidateClauses } = require('./vscode/crClauses')
 const { HeadingCompletionProvider, TRIGGER_CHARACTERS: HeadingCompletionTriggers } = require('./vscode/headingCompletionProvider')
 
 const config = new ConfigLoader()
@@ -95,6 +96,22 @@ function activate(context) {
   // Files the preview can show: markdown and ASN.1 in the spec root, and CR JSON files (history/CR*.json)
   const isSpecEditor = (ed) => !!ed && (previewMgr.isCRJsonFile(ed.document.uri.fsPath)
     || ((ed.document.languageId === 'markdown' || ed.document.fileName.endsWith('.asn')) && config.isInsideSpecRoot(ed.document.uri.fsPath)))
+  // "Enable preview" without a specification file in the editor: open the first file of
+  // the (first) specification root in the editor, and the preview with it
+  const openFirstSpecFile = async () => {
+    const hint = 'Open a specification file (markdown or ASN.1) in the editor; the preview follows it.'
+    const roots = config.resolveSpecRoots()
+    let first = null
+    try { first = roots.length ? collectFiles([roots[0]])[0] : null } catch (e) { /* unreadable root */ }
+    if (!first) { previewView.showStartPage(hint); return }
+    try {
+      const ed = await vscode.window.showTextDocument(vscode.Uri.file(first), { preview: false })
+      // The editor listener of an open preview may have switched it already
+      if (!state.currentEditor || state.currentEditor.document !== ed.document) previewMgr.setupPreview(ed)
+    } catch (e) {
+      previewView.showStartPage(`${hint} (${e.message})`)
+    }
+  }
   const previewView = new PreviewViewProvider({
     isConfigured: () => config.resolveSpecRoots().length > 0,
     onEnable: () => {
@@ -103,14 +120,19 @@ function activate(context) {
         ? vscode.window.activeTextEditor
         : vscode.window.visibleTextEditors.find(isSpecEditor)
       if (editor) previewMgr.setupPreview(editor)
-      else previewView.showStartPage('Open a specification file (markdown or ASN.1) in the editor; the preview follows it.')
+      else openFirstSpecFile()
     },
     // "Outline" opened (or the preview reloaded with an open outline): send the headings
     onOutlineOpen: () => previewMgr.refreshOutline(),
     // Messages of the export form
     onExportMessage: (m) => exportForm && exportForm.handle(m),
-    // Messages of the "Release, Version, CR" section
+    // Messages of the "Releases and CRs" section
     onReleaseMessage: (m) => releaseForm && releaseForm.handle(m),
+    // Branch of the working copy for the section's heading (read from .git/HEAD, no git process)
+    getSelectedBranch: () => {
+      const repoRoot = releaseForm && releaseForm.repoRoot()
+      return repoRoot ? getCurrentBranch(repoRoot) : undefined
+    },
     // "Live" in the multi-page preview: live preview of a spec file open in the editor
     onLive: () => {
       const isLocal = (ed) => isSpecEditor(ed) && ed.document.uri.scheme === 'file'
@@ -143,7 +165,7 @@ function activate(context) {
 
   // Export form in the preview side bar
   exportForm = new ExportForm({ state, config, context, extensionDir, post: (m) => previewView.postExport(m) })
-  // "Release, Version, CR": switch the working copy to a release or a CR branch
+  // "Releases and CRs": switch the working copy to a release or a CR branch
   releaseForm = new ReleaseForm({
     context,
     repoRoot: () => exportForm.repoRoot(),
@@ -152,7 +174,7 @@ function activate(context) {
     onSwitched: () => {
       // Other files on disk now: fresh version lists and preview
       exportForm._candidates = null
-      exportForm.sendData(true)
+      exportForm.sendData(true).catch(e => logger.log('export form: ' + e.message))
       if (state.panel && state.currentEditor && !state.isMultiFilePreview) {
         state.contextStartIdx = -1
         state.contextEndIdx = -1
@@ -160,6 +182,45 @@ function activate(context) {
       }
     },
   })
+
+  // A branch switch outside SpecPress (status bar, Source Control, terminal) changes .git/HEAD:
+  // fresh branch and version lists for the export form and "Releases and CRs"
+  // Commits and branch changes (.git/refs/heads, packed-refs) also renew the branch list of
+  // the version picker ("Changes"), which is prepared in the background (prefetchBranchStep).
+  const headWatchers = new Set()
+  const watchGitHead = () => {
+    const repoRoot = exportForm.repoRoot()
+    if (!repoRoot || headWatchers.has(repoRoot)) return
+    const gitDir = path.join(repoRoot, '.git')
+    if (!fs.existsSync(gitDir) || !fs.statSync(gitDir).isDirectory()) return // worktree/submodule: .git is a file
+    headWatchers.add(repoRoot)
+    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(gitDir), '{HEAD,packed-refs,refs/heads/**}'))
+    let headTimer = null
+    let refsTimer = null
+    const onGitChange = (uri) => {
+      invalidateBranchStep(repoRoot)
+      clearTimeout(refsTimer)
+      refsTimer = setTimeout(() => prefetchBranchStep(repoRoot), 2000)
+      if (path.normalize(uri.fsPath).toLowerCase() !== path.join(gitDir, 'HEAD').toLowerCase()) return
+      clearTimeout(headTimer)
+      headTimer = setTimeout(() => {
+        exportForm._candidates = null
+        exportForm.sendData(true).catch(e => logger.log('export form: ' + e.message))
+        releaseForm.sendData().catch(e => logger.log('release section: ' + e.message))
+      }, 300)
+    }
+    watcher.onDidChange(onGitChange)
+    watcher.onDidCreate(onGitChange)
+    watcher.onDidDelete(onGitChange)
+    // First preparation after the start has settled
+    refsTimer = setTimeout(() => prefetchBranchStep(repoRoot), 5000)
+    context.subscriptions.push(watcher, { dispose: () => { clearTimeout(headTimer); clearTimeout(refsTimer) } })
+  }
+  watchGitHead()
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(e => {
+    if (e.affectsConfiguration('specpress.specificationRootPath')) watchGitHead()
+  }))
+
   openExportForm = async (uri, allUris, format) => {
     if (!config.resolveSpecRoots().length) {
       vscode.window.showWarningMessage(NOT_CONFIGURED_MSG)
@@ -167,12 +228,12 @@ function activate(context) {
     }
     const uris = allUris && allUris.length ? allUris : (uri && uri.fsPath ? [uri] : null)
     if (!(await previewView.reveal())) return
-    if (uris) exportForm.showForSelection(uris, format)
+    if (uris) await exportForm.showForSelection(uris, format)
     else {
       const s = exportForm.settings
       if (format) s.format = format
       exportForm.saveSettings(s)
-      exportForm.post({ type: 'spExportShow', data: exportForm.data(true) })
+      exportForm.post({ type: 'spExportShow', data: await exportForm.data(true) })
     }
   }
 
@@ -895,7 +956,7 @@ function activate(context) {
   // usually cover this; tab changes catch the cases where the active tab changes later.
   // Export form: "Selected files" without Explorer selection = the file in the editor
   context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(ed => {
-    if (ed && exportForm && !exportForm.selection && ed.document.uri.scheme === 'file') exportForm.sendData()
+    if (ed && exportForm && !exportForm.selection && ed.document.uri.scheme === 'file') exportForm.sendData().catch(e => logger.log('export form: ' + e.message))
   }))
   state.onTrackingRestored = () =>
     vscode.commands.executeCommand('setContext', 'specpress.changeTrackingActive', !!state.changeTrackingCommit)
@@ -949,6 +1010,8 @@ function activate(context) {
   // Re-initialize handler when config-referenced files are saved
   context.subscriptions.push(
     vscode.workspace.onDidSaveTextDocument(doc => {
+      // Clauses affected of the CR cover page are computed from the working copy
+      if (config.isInsideSpecRoot(doc.uri.fsPath)) invalidateClauses()
       const wsRoot = config.wsRoot
       if (!wsRoot) return
       const saved = doc.uri.fsPath

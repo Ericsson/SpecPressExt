@@ -11,9 +11,10 @@ const vscode = require('vscode')
 const fs = require('fs')
 const path = require('path')
 const { execFile } = require('child_process')
-const { detectBackends, getRepoRoot } = require('../../lib')
-const { listBranchChoices, listBranchVersions, resolveGitRef, formatExportTimestamp, generateCRFilename } = require('./helpers')
-const { coverPageOptions } = require('./coverPageSelector')
+const { detectBackends, getRepoRoot, crDiffVersions, detectCRCoverPage, loadCRCoverPageData } = require('../../lib')
+const { listBranchChoices, listBranchVersions, resolveGitRef, formatExportTimestamp, generateCRFilename, getCurrentBranch } = require('./helpers')
+const { coverPageOptions, findCRSource } = require('./coverPageSelector')
+const { RELEASE_RE: RELEASE_BRANCH_RE, MAIN_RE: MAIN_BRANCH_RE } = require('./gitBranches')
 const { runDocxExport } = require('./exportDocx')
 const { runHtmlExport } = require('./exportHtml')
 
@@ -24,6 +25,7 @@ const DEFAULT_SETTINGS = {
   scope: 'spec',              // 'spec' | 'selection'
   coverPage: 'none',          // 'none' | 'standard' | 'cr'
   onlyChanged: true,          // DIFF: only the changed sections
+  ownCommitsOnly: true,       // version lists: only the commits made on the branch (not merged in)
   versions: [{ ref: '', label: 'Local files', author: '' }],
   folder: '',
   fileName: '',
@@ -77,6 +79,7 @@ class ExportForm {
 
   saveSettings(s) {
     const clean = Object.assign({}, DEFAULT_SETTINGS, s)
+    clean.ownCommitsOnly = clean.ownCommitsOnly !== false
     clean.versions = (clean.versions || []).filter(Boolean).map(v => ({ ref: String(v.ref || ''), label: String(v.label || v.ref || 'Local files'), author: String(v.author || ''), branch: String(v.branch || '') }))
     if (!clean.versions.length) clean.versions = DEFAULT_SETTINGS.versions
     this.context.workspaceState.update(SETTINGS_KEY, clean)
@@ -129,22 +132,35 @@ class ExportForm {
     try { return getRepoRoot(p) } catch (e) { return null }
   }
 
-  /** Branches of the version selection (step 1); cached until the options area is opened again. */
-  branches(refresh = false) {
+  /**
+   * Branches of the version selection (step 1); cached until the options area is opened again.
+   * Async: git runs without blocking the extension host.
+   */
+  async branches(refresh = false) {
     const repoRoot = this.repoRoot()
     if (!repoRoot) return { repoRoot: null, items: [] }
     if (refresh || !this._candidates || this._candidates.repoRoot !== repoRoot) {
-      this._candidates = { repoRoot, items: listBranchChoices(repoRoot), versions: new Map() }
+      this._candidates = { repoRoot, items: await listBranchChoices(repoRoot), versions: new Map() }
     }
     return this._candidates
   }
 
-  /** Versions of a branch (step 2), with tags. */
-  branchVersions(branch) {
-    const c = this.branches()
+  /**
+   * Versions of a branch (step 2), with tags.
+   * @param {string} branch
+   * @param {boolean} [ownOnly=false] - Only the commits made on the branch (first-parent
+   *   history), without those merged in from other branches.
+   */
+  async branchVersions(branch, ownOnly = false) {
+    const c = await this.branches()
     if (!c.repoRoot) return []
-    if (!c.versions.has(branch)) c.versions.set(branch, listBranchVersions(c.repoRoot, branch))
-    return c.versions.get(branch)
+    const key = (ownOnly ? 'own:' : 'all:') + branch
+    // Other branches (feature/CR branches): the list ends at the branch point from main or a release
+    const item = c.items.find(b => b.name === branch)
+    const isBase = (b) => b.kind === 'main' || b.kind === 'release' || MAIN_BRANCH_RE.test(b.name) || RELEASE_BRANCH_RE.test(b.name)
+    const baseBranches = item && !isBase(item) ? c.items.filter(isBase).map(b => b.name) : []
+    if (!c.versions.has(key)) c.versions.set(key, await listBranchVersions(c.repoRoot, branch, 200, { firstParent: ownOnly, baseBranches }))
+    return c.versions.get(key)
   }
 
   maxVersions() {
@@ -180,9 +196,8 @@ class ExportForm {
     }
     if (isDiff && s.coverPage === 'cr') {
       try {
-        const { detectCRCoverPage, loadCRCoverPageData } = require('../../lib')
-        const crPath = detectCRCoverPage(this.specRoot())
-        const crName = crPath ? generateCRFilename(loadCRCoverPageData(crPath).data) : null
+        const cr = this.knownCRSource(s)
+        const crName = cr && cr.data ? generateCRFilename(cr.data) : null
         if (crName) return crName
       } catch (e) { /* fall back below */ }
     }
@@ -190,16 +205,100 @@ class ExportForm {
       : labels[0] !== 'local' ? `${ts} Export_${labels[0]}.docx` : `${ts} Export.docx`
   }
 
+  /** Ref of the exported (newest) version of the settings: '' = working copy. */
+  exportedRef(s) {
+    const max = s.format === 'html' ? 2 : this.maxVersions().docx
+    const vs = (s.versions || []).slice(0, Math.max(1, max))
+    return (vs.length ? vs[vs.length - 1].ref : '') || ''
+  }
+
+  crKey(s) {
+    return `${this.specRoot()}|${this.exportedRef(s)}`
+  }
+
+  /**
+   * Draft CR meta data of the exported version (see coverPageSelector.findCRSource): of the
+   * working copy, or of a commit, e.g. of a CR branch while another branch is checked out.
+   * Cached per commit (a commit does not change); the working copy is read each time.
+   */
+  async crSource(s) {
+    const key = this.crKey(s)
+    const ref = this.exportedRef(s)
+    if (ref && this._cr && this._cr.key === key) return this._cr.cr
+    const cr = await findCRSource(this.config, this.repoRoot(), this.specRoot(), ref).catch(() => null)
+    this._cr = { key, cr }
+    return cr
+  }
+
+  /** The last result of crSource() if it belongs to the settings, else the working copy's (no git). */
+  knownCRSource(s) {
+    if (this._cr && this._cr.key === this.crKey(s)) return this._cr.cr
+    const { detectCRCoverPage, loadCRCoverPageData } = require('../../lib')
+    const crPath = this.exportedRef(s) ? null : detectCRCoverPage(this.specRoot())
+    return crPath ? { data: loadCRCoverPageData(crPath).data } : null
+  }
+  /**
+   * The "CR DIFF" button: offered on a CR (or other non-release) branch.
+   * @returns {{branch: string}|null}
+   */
+  crDiffOffer() {
+    const repoRoot = this.repoRoot()
+    const branch = repoRoot ? getCurrentBranch(repoRoot) : null
+    if (!branch || MAIN_BRANCH_RE.test(branch) || RELEASE_BRANCH_RE.test(branch)) return null
+    return { branch }
+  }
+
+  /**
+   * "CR DIFF": base version = the latest target branch, 1st revision = this branch as merged
+   * into it (virtual merge, specpress crDiffVersions); on conflicts the branch point and the
+   * branch's HEAD, with the conflicting files; for a merged CR the merge commit.
+   */
+  async applyCrDiff() {
+    const repoRoot = this.repoRoot()
+    const offer = this.crDiffOffer()
+    if (!repoRoot || !offer) return
+    const status = (text, extra = {}) => this.post(Object.assign({ type: 'spExportStatus', text, running: false }, extra))
+    let crData = null
+    try {
+      const crPath = detectCRCoverPage(this.specRoot())
+      if (crPath) crData = loadCRCoverPageData(crPath).data
+    } catch (e) { /* no CR meta data: target main */ }
+    status('Computing the CR DIFF versions ...')
+    let r
+    try {
+      r = await crDiffVersions({ repoRoot, release: crData ? crData.Release : undefined, headName: offer.branch })
+    } catch (e) {
+      status(`CR DIFF: ${e.message}`)
+      return
+    }
+    if (!r.base || !r.revision) { status(r.message); return }
+    const s = this.settings
+    if (s.format === 'docx' && this.maxVersions().docx < 2) s.format = 'html'
+    const author = crData && crData.CR ? `CR${String(crData.CR).padStart(4, '0')}` : offer.branch
+    s.versions = [
+      { ref: r.base, label: r.baseLabel, author: '' },
+      { ref: r.revision, label: r.revisionLabel, author },
+    ]
+    this.saveSettings(s)
+    await this.sendData()
+    status(r.message)
+    if (r.mode === 'conflict') {
+      vscode.window.showWarningMessage(`SpecPress: ${r.message}`, { modal: false })
+    }
+  }
   /** Everything the webview needs to render the form. */
-  data(refreshCandidates = false) {
+  async data(refreshCandidates = false) {
+    const branches = (await this.branches(refreshCandidates)).items
     const s = this.settings
     const specRoot = this.specRoot()
     return {
       settings: s,
-      branches: this.branches(refreshCandidates).items,
+      branches,
       hasGit: !!this.repoRoot(),
       maxVersions: this.maxVersions(),
-      coverOptions: coverPageOptions(this.config, specRoot),
+      coverOptions: coverPageOptions(this.config, specRoot, await this.crSource(s)),
+      coverKey: (this._coverKey = this.crKey(s)),
+      crDiff: this.crDiffOffer(),
       selection: this.selectionLabel(),
       specLabel: specRoot ? path.basename(specRoot) : 'no specification root',
       folder: s.folder || this.defaultFolder(),
@@ -208,18 +307,18 @@ class ExportForm {
     }
   }
 
-  sendData(refresh = false) {
-    this.post({ type: 'spExportData', data: this.data(refresh), refreshed: refresh })
+  async sendData(refresh = false) {
+    this.post({ type: 'spExportData', data: await this.data(refresh), refreshed: refresh })
   }
 
   /** "SpecPress: Export" from the Explorer: preselect the selected files and show the form. */
-  showForSelection(uris, format) {
+  async showForSelection(uris, format) {
     this.selection = uris && uris.length ? uris : null
     const s = this.settings
     s.scope = 'selection'
     if (format) s.format = format
     this.saveSettings(s)
-    this.post({ type: 'spExportShow', data: this.data(true) })
+    this.post({ type: 'spExportShow', data: await this.data(true) })
   }
 
   /** Messages of the form (types spExport*). */
@@ -227,22 +326,29 @@ class ExportForm {
     switch (msg.type) {
       case 'spExportInit':
         // Page (re)load: cached versions; opening the options area: fresh list
-        this.sendData(!!msg.refresh)
+        await this.sendData(!!msg.refresh)
         return
       case 'spExportChange': {
         const s = this.saveSettings(msg.settings || {})
+        // Another exported (newest) version: its CR meta data decides on the CR cover page
+        const key = this.crKey(s)
+        if (key !== this._coverKey) {
+          this._coverKey = key
+          this.post({ type: 'spExportCover', options: coverPageOptions(this.config, this.specRoot(), await this.crSource(s)) })
+        }
         this.post({ type: 'spExportName', name: this.suggestName(s) })
         return
       }
       case 'spExportClearSelection':
         this.selection = null
-        this.sendData()
+        await this.sendData()
         return
       case 'spExportBranch': {
         // Only known branch names reach git
         const branch = String(msg.branch || '')
-        const known = this.branches().items.some(b => b.name === branch)
-        this.post({ type: 'spExportVersions', branch, versions: known ? this.branchVersions(branch) : [] })
+        const known = (await this.branches()).items.some(b => b.name === branch)
+        const ownOnly = !!msg.ownOnly
+        this.post({ type: 'spExportVersions', branch, ownOnly, versions: known ? await this.branchVersions(branch, ownOnly) : [] })
         return
       }
       case 'spExportAuthor': {
@@ -263,7 +369,7 @@ class ExportForm {
         if (!picked || !picked[0]) return
         s.folder = picked[0].fsPath
         this.saveSettings(s)
-        this.sendData()
+        await this.sendData()
         return
       }
       case 'spExportOpenFolder': {
@@ -272,6 +378,9 @@ class ExportForm {
         else vscode.window.showWarningMessage(`SpecPress: The export folder does not exist: ${folder}`)
         return
       }
+      case 'spExportCrDiff':
+        await this.applyCrDiff()
+        return
       case 'spExportRun':
         await this.run(msg.settings || this.settings)
         return

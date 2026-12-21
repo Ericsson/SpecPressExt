@@ -605,7 +605,7 @@ window.addEventListener('message', event => {
     highlightCursorLine(message.sourceLine, message.sourceFile);
     setTimeout(() => scrollingCount = Math.max(0, scrollingCount - 1), 100);
   } else if (message.type === 'gotoChange') {
-    // Jump to the next/previous tracked change (toolbar buttons, Alt+F5 / Shift+Alt+F5)
+    // Jump to the next/previous tracked change (header buttons, Command Palette)
     gotoChange(message.direction > 0 ? 1 : -1);
   } else if (message.type === 'scrollToFile') {
     // Position the preview at a specific file+line: initial open, live-update re-anchor,

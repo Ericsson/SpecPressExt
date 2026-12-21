@@ -1,5 +1,5 @@
 /**
- * "Release, Version, CR" section of the preview side bar (extension side).
+ * "Releases and CRs" section of the preview side bar (extension side).
  *
  * Shows the branch of the working copy and its target release, the protected branches
  * (main, Rel-20, Rel-21, ...) and, per release, its CR branches. "Switch to" fetches from
@@ -56,18 +56,23 @@ class ReleaseForm {
       return
     }
     try {
+      const spec = this.specRoot()
+      // Independent steps in parallel (each git process takes 0.1-0.5 s on Windows)
+      const changesP = workingCopyChanges(repoRoot).catch(() => [])
+      const crCheckP = spec ? checkCRVersion(repoRoot, spec).catch(() => null) : Promise.resolve(null)
       const b = await listBranches(repoRoot)
       this.branches = b
-      const changes = await workingCopyChanges(repoRoot).catch(() => [])
       const relSpec = this.relSpec(repoRoot)
       const cur = b.current ? [...b.crs, ...b.protected].find(x => x.name === b.current) : null
-      const currentTarget = cur && !b.protected.some(p => p.name === cur.name)
-        ? await targetOf(repoRoot, relSpec, cur, b.protected, this.targetCache).catch(() => null)
-        : null
+      const [changes, currentTarget, crCheck] = await Promise.all([
+        changesP,
+        cur && !b.protected.some(p => p.name === cur.name)
+          ? targetOf(repoRoot, relSpec, cur, b.protected, this.targetCache).catch(() => null)
+          : null,
+        crCheckP,
+      ])
       const targets = {}
       for (const c of b.crs) if (this.targetCache.has(c.hash)) targets[c.name] = this.targetCache.get(c.hash)
-      const spec = this.specRoot()
-      const crCheck = spec ? await checkCRVersion(repoRoot, spec).catch(() => null) : null
       this.post({
         type: 'spRelData',
         data: {

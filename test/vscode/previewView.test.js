@@ -71,6 +71,8 @@ function makeProvider(configured = true) {
     const v = makeView()
     p.resolveWebviewView(v)
     assert.ok(v.webview.html.includes('Enable preview'))
+    assert.ok(/<button id="enable" title="The preview shows the specification file/.test(v.webview.html), 'explanation as tooltip')
+    assert.ok(!/<p>The preview shows/.test(v.webview.html), 'no explanation text on the page')
     v._msg({ type: 'spEnablePreview' })
     assert.strictEqual(enabled, 1)
     const p2 = makeProvider(false)
@@ -159,6 +161,8 @@ function makeProvider(configured = true) {
     v._msg({ type: 'spClosePreview' })
     assert.strictEqual(disposed, 1)
     assert.ok(v.webview.html.includes('Enable preview'))
+    assert.ok(/<button id="enable" title="The preview shows the specification file/.test(v.webview.html), 'explanation as tooltip')
+    assert.ok(!/<p>The preview shows/.test(v.webview.html), 'no explanation text on the page')
     panel.dispose()
     assert.strictEqual(disposed, 1, 'no second dispose')
     assert.notStrictEqual(p.open(), panel, 'a new adapter after closing')
@@ -201,8 +205,11 @@ function makeProvider(configured = true) {
     panel.webview.html = '<html><head></head><body></body></html>'
     assert.ok(v.webview.html.includes('"anchor":"sec_5_1"'), 'outline embedded in the page')
     assert.ok(v.webview.html.includes('id="sp-outline"') && v.webview.html.includes('id="sp-outline-btn"'))
+    assert.ok(v.webview.html.includes('window.__spOutlineOpen = true'), 'open outline stays open after a reload')
     v._msg({ type: 'spOutlineOpen', open: false })
     assert.strictEqual(p.outlineOpen, false)
+    panel.webview.html = '<html><head></head><body>y</body></html>'
+    assert.ok(v.webview.html.includes('window.__spOutlineOpen = false'), 'closed outline stays closed; a new provider (VS Code start) starts closed')
   })
 
   await test('export form: messages go to the export hook; its data is kept for the next page and the start page', async () => {
@@ -221,6 +228,107 @@ function makeProvider(configured = true) {
     assert.ok(v.webview.html.includes('"marker":"XYZ"'), 'form data embedded in the page')
     assert.ok(v.webview.html.includes('window.__spExportExpand = true'), 'options area opened after "SpecPress: Export"')
     assert.ok(/class="sp-more">[\s\S]*id="sp-export"/.test(v.webview.html), 'form in the options area')
+  })
+
+  await test('the scripts of the preview page and the start page are valid JavaScript', () => {
+    const vm = require('vm')
+    const p = new PreviewViewProvider({ isConfigured: () => true, onEnable() {}, getHeaderState: () => ({}) })
+    const v = makeView()
+    p.resolveWebviewView(v)
+    const pages = [v.webview.html]
+    const panel = p.open()
+    panel.webview.html = '<!DOCTYPE html><html><head></head><body><p>x</p></body></html>'
+    pages.push(v.webview.html)
+    let count = 0
+    for (const html of pages) {
+      for (const m of html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)) {
+        new vm.Script(m[1]) // throws on a syntax error
+        count++
+      }
+    }
+    assert.ok(count >= 3, `scripts found: ${count}`)
+  })
+
+  await test('"Releases and CRs": the heading shows the selected branch, also while folded', () => {
+    for (const [branch, label] of [['main', 'selected: main'], ['Rel-20', 'selected: Rel-20'], ['app-_siro_glabtoken', "selected: CR 'app-_siro_glabtoken'"], [null, 'selected: no branch']]) {
+      const p = new PreviewViewProvider({ isConfigured: () => true, onEnable() {}, getHeaderState: () => ({}), getSelectedBranch: () => branch })
+      const v = makeView()
+      p.resolveWebviewView(v)
+      const start = v.webview.html
+      const panel = p.open()
+      panel.webview.html = '<html><head></head><body>x</body></html>'
+      for (const html of [start, v.webview.html]) {
+        assert.ok(html.includes('>Releases and CRs<span class="sp-sec-sel">' + label.replace(/'/g, '&#39;')) || html.includes('>Releases and CRs<span class="sp-sec-sel">' + label), label)
+      }
+    }
+    // No git: no label
+    const p = new PreviewViewProvider({ isConfigured: () => true, onEnable() {}, getHeaderState: () => ({}), getSelectedBranch: () => undefined })
+    const v = makeView()
+    p.resolveWebviewView(v)
+    assert.ok(v.webview.html.includes('Releases and CRs<span class="sp-sec-sel"></span>'))
+    assert.ok(!v.webview.html.includes('Release, Version, CR'))
+  })
+  await test('outline and options area (⋯) exclude each other; the heading label follows branch switches', () => {
+    const vm = require('vm')
+    const p = new PreviewViewProvider({ isConfigured: () => true, onEnable() {}, getHeaderState: () => ({}) })
+    const v = makeView()
+    p.resolveWebviewView(v)
+    const panel = p.open()
+    panel.webview.html = '<!DOCTYPE html><html><head></head><body><p>x</p></body></html>'
+    const script = [...v.webview.html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]).join('\n')
+
+    // Minimal fake DOM: every element exists, records classes and click handlers
+    const els = new Map()
+    const make = (id) => {
+      const classes = new Set()
+      const handlers = {}
+      const el = {
+        id, style: { setProperty() {}, removeProperty() {} }, dataset: {}, textContent: '', innerHTML: '', title: '', value: '', checked: false, disabled: false,
+        offsetHeight: 30, offsetWidth: 300, scrollTop: 0, children: [],
+        classList: {
+          add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c),
+          toggle: (c, on) => { const want = on === undefined ? !classes.has(c) : !!on; if (want) classes.add(c); else classes.delete(c); return want },
+        },
+        addEventListener: (type, fn) => { (handlers[type] = handlers[type] || []).push(fn) },
+        click: () => (handlers.click || []).forEach(fn => fn({ preventDefault() {}, stopPropagation() {}, target: el })),
+        querySelector: () => make('q'), querySelectorAll: () => [], appendChild() {}, setAttribute() {}, getAttribute: () => null,
+        getBoundingClientRect: () => ({ top: 0, bottom: 30, left: 0, right: 300, width: 300, height: 30 }),
+        scrollIntoView() {}, focus() {}, blur() {}, closest: () => null, contains: () => false,
+      }
+      return el
+    }
+    const byId = (id) => { if (!els.has(id)) els.set(id, make(id)); return els.get(id) }
+    const posted = []
+    let saved = {}
+    const sandbox = {
+      acquireVsCodeApi: () => ({ postMessage: (m) => posted.push(m), getState: () => saved, setState: (s) => { saved = s } }),
+      document: { getElementById: byId, body: make('body'), querySelector: () => make('q'), querySelectorAll: () => [], createElement: () => make('c'), addEventListener() {}, documentElement: make('html') },
+      setTimeout: () => 0, clearTimeout() {}, requestAnimationFrame: () => 0, console,
+      getComputedStyle: () => ({ getPropertyValue: () => '', maxWidth: '750px', paddingLeft: '0px', paddingRight: '0px' }),
+    }
+    const listeners = []
+    const selLabel = make('sel')
+    sandbox.document.querySelectorAll = (sel) => sel.includes('sp-sec-sel') ? [selLabel] : []
+    sandbox.window = Object.assign(sandbox, { innerWidth: 1200, innerHeight: 800, scrollY: 0, addEventListener: (type, fn) => { if (type === 'message') listeners.push(fn) }, scrollTo() {} })
+    vm.runInNewContext(script, sandbox)
+
+    const header = byId('sp-header')
+    const outlineOpen = () => posted.filter(m => m.type === 'spOutlineOpen').pop()
+    byId('sp-outline-btn').click()
+    assert.strictEqual(outlineOpen().open, true, 'outline opened')
+    byId('sp-expand').click()
+    assert.ok(header.classList.contains('sp-expanded'), 'options area opened')
+    assert.strictEqual(outlineOpen().open, false, 'opening the options area closes the outline')
+    byId('sp-outline-btn').click()
+    assert.strictEqual(outlineOpen().open, true)
+    assert.ok(!header.classList.contains('sp-expanded'), 'opening the outline folds the options area')
+
+    // Branch switched: the section data updates the label of the (folded) heading
+    const send = (data) => listeners.forEach(fn => fn({ data: { type: 'spRelData', data } }))
+    send({ hasGit: true, current: 'Rel-21', protected: [], crs: [] })
+    assert.strictEqual(selLabel.textContent, 'selected: Rel-21')
+    send({ hasGit: true, current: 'CR0007-x', protected: [], crs: [] })
+    assert.strictEqual(selLabel.textContent, "selected: CR 'CR0007-x'")
   })
 
   console.log(`\n${passed} passed, ${failed} failed`)

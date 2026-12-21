@@ -82,6 +82,25 @@ test('folders without a file of their own get their heading from the folder name
   assert.strictEqual(items[5].file, c, 'a folder heading opens the folder\'s first file')
 })
 
-fs.rmSync(root, { recursive: true, force: true })
-console.log(`\n${passed} passed, ${failed} failed`)
-process.exit(failed ? 1 : 0)
+;(async () => {
+  // Background variant (outline closed): same result; stops when a newer request came in
+  const files = [a, b]
+  const read = (f) => fs.readFileSync(f, 'utf8')
+  try {
+    const items = await new OutlineCache().headingsInBackground(spec, files, read)
+    assert.deepStrictEqual(items, new OutlineCache().headings(spec, files, read))
+    const many = Array.from({ length: 400 }, () => a)
+    let current = true
+    const slow = (f) => { const s = Date.now(); while (Date.now() - s < 1) { /* 1 ms per file */ } current = false; return read(f) }
+    assert.strictEqual(await new OutlineCache().headingsInBackground(spec, many, slow, () => current), null)
+    console.log('  \u2713 background variant: same headings; a newer request stops it')
+    passed++
+  } catch (e) {
+    console.log('  \u2717 background variant: same headings; a newer request stops it')
+    console.log(`    ${e.message}`)
+    failed++
+  }
+  fs.rmSync(root, { recursive: true, force: true })
+  console.log(`\n${passed} passed, ${failed} failed`)
+  process.exit(failed ? 1 : 0)
+})()

@@ -245,3 +245,75 @@ describe('formatList', () => {
     assert.strictEqual(formatList('string'), '')
   })
 })
+
+describe('buildCRCoverViewModel (shared by the HTML and DOCX cover page)', () => {
+  const { buildCRCoverViewModel, OTHER_SPECS_PLACEHOLDER } = require('../../../lib/common/crCoverPageLoader')
+  const { renderCRCoverPageHTML } = require('../../../lib/md2html/crCoverPageRenderer')
+
+  test('derives the displayed values', () => {
+    const vm = buildCRCoverViewModel({
+      'TDoc Number': 'R2-2401234', Specification: '38.331', CR: 42, rev: 2, 'Current version': '18.5.0',
+      'Source to WG': ['Ericsson', 'Nokia'], 'Work item code': ['NR_X'], Category: 'F',
+      Affected: { 'Radio Access Network': true, ME: true },
+      'Other specs affected': { 'Test specifications': ['TS 38.523'] },
+      'Impact analysis': { 'Impacted functionality': 'RRC', Empty: '' },
+    })
+    assert.strictEqual(vm.crNumber, '0042')
+    assert.strictEqual(vm.revNumber, '2')
+    assert.strictEqual(vm.release, 'Rel-18')
+    assert.strictEqual(vm.sourceToWG, 'Ericsson, Nokia')
+    assert.deepStrictEqual(vm.affected, { uicc: false, me: true, ran: true, cn: false })
+    assert.deepStrictEqual(vm.otherSpecs, { core: [], test: ['TS 38.523'], oam: [], any: true })
+    assert.deepStrictEqual(vm.impactAnalysis, [['Impacted functionality', 'RRC']])
+    assert.strictEqual(vm.otherSpecsPlaceholder, OTHER_SPECS_PLACEHOLDER)
+  })
+
+  test('"Release" wins over the release of "Current version"', () => {
+    assert.strictEqual(buildCRCoverViewModel({ Release: 19, 'Current version': '18.5.0' }).release, 'Rel-19')
+  })
+
+  test('"Clauses affected" as a single string, in HTML as in DOCX', () => {
+    const vm = buildCRCoverViewModel({ 'Clauses affected': '5.3.1, 6.2' })
+    assert.strictEqual(vm.clausesAffected, '5.3.1, 6.2')
+    assert.ok(renderCRCoverPageHTML({ 'Clauses affected': '5.3.1, 6.2' }).includes('5.3.1, 6.2'))
+  })
+
+  test('empty data gives empty strings, not "undefined"', () => {
+    const vm = buildCRCoverViewModel({})
+    for (const key of ['tdocNumber', 'specification', 'currentVersion', 'title', 'date', 'category', 'release', 'clausesAffected', 'forgeAttachments']) {
+      assert.strictEqual(vm[key], '', key)
+    }
+  })
+})
+
+describe('loadCRCoverPageDataFromCommit', () => {
+  const os = require('os')
+  const { execFileSync } = require('child_process')
+  const { loadCRCoverPageDataFromCommit } = require('../../../lib/common/crCoverPageLoader')
+
+  test('the draft CR meta data of another branch, without checking it out; none on main', async () => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'specpress-crcommit-'))
+    const g = (...a) => execFileSync('git', a, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    try {
+      g('init', '-q', '-b', 'main'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't'); g('config', 'commit.gpgsign', 'false')
+      const spec = path.join(repo, 'spec')
+      fs.mkdirSync(path.join(spec, 'history'), { recursive: true })
+      fs.writeFileSync(path.join(spec, 'a.md'), '# x A\n'); g('add', '-A'); g('commit', '-q', '-m', 'a')
+      const mainCommit = g('rev-parse', 'HEAD')
+      g('switch', '-q', '-c', 'CR0001')
+      fs.writeFileSync(path.join(spec, 'history', 'CRxxxx.json'), JSON.stringify(validData)); g('add', '-A'); g('commit', '-q', '-m', 'cr')
+      const crCommit = g('rev-parse', 'HEAD')
+      g('switch', '-q', 'main')
+      assert.ok(!fs.existsSync(path.join(spec, 'history', 'CRxxxx.json')), 'not in the working copy')
+      const r = await loadCRCoverPageDataFromCommit(repo, spec, crCommit)
+      assert.strictEqual(r.file, 'spec/history/CRxxxx.json')
+      assert.strictEqual(r.data.Title, 'Test CR')
+      assert.ok(Array.isArray(r.errors))
+      assert.strictEqual((await loadCRCoverPageDataFromCommit(repo, spec, 'CR0001')).data.CR, 123, 'a branch name works, too')
+      assert.strictEqual(await loadCRCoverPageDataFromCommit(repo, spec, mainCommit), null)
+      assert.strictEqual(await loadCRCoverPageDataFromCommit(repo, spec, '--output=x'), null, 'no options as refs')
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true })
+    }
+  })
+})

@@ -97,13 +97,23 @@ async function previewMultiple(state, config, ensureHandler, registerMessageHand
       let crCoverPageData = null
       if (state.isSpecRootPreview) {
         const { selectCoverPage } = require('./coverPageSelector')
-        const coverPageChoice = await selectCoverPage(config, specRoot)
+        // The shown (newest) version: the compared one, else the base; null/'local' = working copy
+        const shown = baselineRef || commitRef
+        const shownCommit = shown && shown !== 'local' ? shown.commit : null
+        let crRepoRoot = shown && shown !== 'local' ? shown.repoRoot : null
+        if (!crRepoRoot) { try { crRepoRoot = require('../../lib').getRepoRoot(specRoot) } catch (e) { /* no git */ } }
+        const coverPageChoice = await selectCoverPage(config, specRoot, { repoRoot: crRepoRoot, ref: shownCommit || '' })
         if (!coverPageChoice) {
           state.isMultiFilePreview = false
           return
         }
         frontPageData = coverPageChoice.type === 'standard' ? coverPageChoice.frontPage : null
         crCoverPageData = coverPageChoice.type === 'cr' ? coverPageChoice.crData : null
+        // Derived Clauses affected (since the branch point, for the shown version) and Current version
+        if (crCoverPageData) {
+          const { withDerivedCRFields } = require('./crClauses')
+          crCoverPageData = await withDerivedCRFields(crCoverPageData, { repoRoot: crRepoRoot, specRoot, revision: shownCommit })
+        }
       }
 
       const readFile = commitRef

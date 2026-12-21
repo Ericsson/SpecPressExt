@@ -1,5 +1,5 @@
 /**
- * Git helpers of the "Release, Version, CR" section in the preview side bar.
+ * Git helpers of the "Releases and CRs" section in the preview side bar.
  *
  * Protected branches: main/master and the release branches (Rel-20, Rel-21, ...).
  * CR branches: all other branches (local and on the remote), newest first.
@@ -9,7 +9,7 @@
  *
  * All git calls run without a shell and asynchronously (specpress git()).
  */
-const { git } = require('../../lib')
+const { git, versionOfTag, compareVersions, releaseNumber: crReleaseNumber, refsFromList, versionBranchOf, bestVersionTag } = require('../../lib')
 
 const RELEASE_RE = /^rel(?:ease)?[-_/ ]?(\d+)/i
 const MAIN_RE = /^(main|master)$/i
@@ -33,17 +33,19 @@ async function remoteName(repoRoot) {
  *   protected: {name, hash, date, local, remote}[], crs: {name, hash, date, local, remote}[]}>}
  */
 async function listBranches(repoRoot) {
-  const remote = await remoteName(repoRoot)
-  const current = (await git(repoRoot, ['symbolic-ref', '--quiet', '--short', 'HEAD']).catch(() => '')).trim() || null
-  const refs = ['refs/heads/']
-  if (remote) refs.push(`refs/remotes/${remote}/`)
-  const out = await git(repoRoot, ['for-each-ref', '--format=%(refname)%09%(objectname)%09%(committerdate:unix)', ...refs])
+  // Independent calls in parallel (each git process takes 0.1-0.3 s on Windows)
+  const [remote, current, out] = await Promise.all([
+    remoteName(repoRoot),
+    git(repoRoot, ['symbolic-ref', '--quiet', '--short', 'HEAD']).then(s => s.trim() || null, () => null),
+    git(repoRoot, ['for-each-ref', '--format=%(refname)%09%(objectname)%09%(committerdate:unix)', 'refs/heads/', 'refs/remotes/']),
+  ])
   const byName = new Map()
   for (const line of out.split('\n').filter(Boolean)) {
     const [ref, hash, date] = line.split('\t')
     let name, isLocal
     if (ref.startsWith('refs/heads/')) { name = ref.slice(11); isLocal = true }
     else {
+      if (!remote || !ref.startsWith(`refs/remotes/${remote}/`)) continue
       name = ref.slice(`refs/remotes/${remote}/`.length)
       isLocal = false
       if (name === 'HEAD') continue
@@ -81,24 +83,29 @@ async function targetOf(repoRoot, relSpec, branch, protectedBranches, cache) {
   let target = null
   try {
     const dir = (relSpec ? relSpec.replace(/\\/g, '/') + '/' : '') + 'history/'
-    const listing = await git(repoRoot, ['ls-tree', '--name-only', branch.hash, '--', dir])
-    const crFile = listing.split('\n').map(s => s.trim()).find(f => CR_FILE_RE.test(f))
-    if (crFile) {
-      const data = JSON.parse(await git(repoRoot, ['show', `${branch.hash}:${crFile}`]))
+    // Usually spelled CRxxxx.json: read it directly; otherwise find its spelling first
+    let text = await git(repoRoot, ['show', `${branch.hash}:${dir}CRxxxx.json`]).catch(() => null)
+    if (text === null) {
+      const listing = await git(repoRoot, ['ls-tree', '--name-only', branch.hash, '--', dir])
+      const crFile = listing.split('\n').map(s => s.trim()).find(f => CR_FILE_RE.test(f))
+      if (crFile) text = await git(repoRoot, ['show', `${branch.hash}:${crFile}`])
+    }
+    if (text !== null) {
+      const data = JSON.parse(text)
       if (data && data.Release !== undefined) target = branchForRelease(data.Release, names)
     }
   } catch (e) { /* no CR file: branch point below */ }
   if (!target) {
-    // Branch point: the protected branch with the most recent merge-base
-    let best = null
-    for (const p of protectedBranches) {
+    // Branch point: the protected branch with the most recent merge-base (all in parallel)
+    const dates = await Promise.all(protectedBranches.map(async (p) => {
       try {
         const base = (await git(repoRoot, ['merge-base', branch.hash, p.hash])).trim()
-        if (!base) continue
-        const date = parseInt((await git(repoRoot, ['show', '-s', '--format=%ct', base])).trim(), 10) || 0
-        if (!best || date > best.date) best = { name: p.name, date }
-      } catch (e) { /* unrelated history */ }
-    }
+        if (!base) return null
+        return { name: p.name, date: parseInt((await git(repoRoot, ['show', '-s', '--format=%ct', base])).trim(), 10) || 0 }
+      } catch (e) { return null } // unrelated history
+    }))
+    let best = null
+    for (const d of dates) if (d && (!best || d.date > best.date)) best = d
     target = best ? best.name : (names.find(n => MAIN_RE.test(n)) || null)
   }
   if (cache) cache.set(branch.hash, target)
@@ -110,14 +117,6 @@ async function workingCopyChanges(repoRoot) {
   const out = await git(repoRoot, ['status', '--porcelain'])
   return out.split('\n').filter(l => l && !l.startsWith('??')).map(l => l.slice(3).trim())
 }
-
-/** Specification version (x.y.z) contained in a tag name ("18.5.0", "v18.5.0", "TS38.413-v18.5.0"), or null. */
-function versionOfTag(tag) {
-  const m = String(tag).match(/(?:^|[^\d.])(\d{1,2})\.(\d{1,2})\.(\d{1,2})(?![\d.])/)
-  return m ? [parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10)] : null
-}
-
-const compareVersions = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]
 
 /**
  * Latest specification version on a branch: the highest x.y.z among the tags reachable from
@@ -136,17 +135,17 @@ async function latestVersionTag(repoRoot, branchHash) {
 }
 
 /**
- * Checks the CR meta data of the working copy (history/CRxxxx.json) against its target
- * release branch: "Current version" must be the latest version tagged on that branch, and
- * that version must be merged into the working copy's branch.
- *
- * Target release: the "Release" field, else the major number of "Current version"
- * (2.0.6 → Rel-2, 18.5.0 → Rel-18).
+ * Checks the CR of the working copy (history/CRxxxx.json) against its release: the current
+ * version of the release (derived by specpress deriveCurrentVersion: the latest version tag
+ * of Rel-<Release>, else of an earlier release branch, else of main) must be merged into the
+ * working copy's branch. A CR branch that has already been merged (see crMergedFrom) gets
+ * only that problem: it should not be continued.
  *
  * @param {string} repoRoot
  * @param {string} specRoot - Absolute path of the specification root.
- * @returns {Promise<null|{file: string, current: string, target: string|null, latest: string|null, latestTag: string|null, problems: string[]}>}
- *   null if there is no CR meta data file (no CR branch).
+ * @returns {Promise<null|{file: string, current: string|null, target: string|null, latest: string|null, latestTag: string|null, merged: object|null, problems: string[]}>}
+ *   null if there is no CR meta data file (no CR branch). `current`/`latest`: the derived
+ *   current version; `target`: the branch it was taken from.
  */
 async function checkCRVersion(repoRoot, specRoot) {
   const fs = require('fs')
@@ -156,45 +155,101 @@ async function checkCRVersion(repoRoot, specRoot) {
   try { file = fs.readdirSync(dir).find(f => /^CRxxxx\.json$/i.test(f)) || null } catch (e) { return null }
   if (!file) return null
   const relFile = path.relative(repoRoot, path.join(dir, file)).replace(/\\/g, '/')
+  const none = (problems) => ({ file: relFile, current: null, target: null, latest: null, latestTag: null, problems })
   let data
   try { data = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) } catch (e) {
-    return { file: relFile, current: '', target: null, latest: null, latestTag: null, problems: [`${relFile} cannot be read: ${e.message}`] }
+    return none([`${relFile} cannot be read: ${e.message}`])
   }
-  const current = String(data['Current version'] || '').trim()
-  const v = versionOfTag(current)
-  const problems = []
-  const releaseField = data.Release !== undefined && data.Release !== null && String(data.Release).trim() !== ''
-    ? parseInt(String(data.Release).replace(/^\D+/, ''), 10) : null
-  if (releaseField !== null && v && v[0] !== releaseField) {
-    problems.push(`"Current version" ${current} belongs to Rel-${v[0]}, but "Release" is ${releaseField}.`)
-  }
-  const releaseNum = releaseField !== null ? releaseField : (v ? v[0] : null)
-  if (releaseNum === null) {
-    return { file: relFile, current, target: null, latest: null, latestTag: null, problems: [`${relFile} has neither "Release" nor a valid "Current version" (x.y.z).`] }
-  }
+  if (crReleaseNumber(data.Release) === null) return none([`${relFile} has no "Release" (e.g. 20), so the current version cannot be derived.`])
 
-  const branches = await listBranches(repoRoot)
-  const target = branchForRelease(releaseNum, branches.protected.map(p => p.name))
-  if (!target) {
-    problems.push(`No branch Rel-${releaseNum} found, so "Current version" cannot be checked.`)
-    return { file: relFile, current, target: null, latest: null, latestTag: null, problems }
-  }
-  const t = branches.protected.find(p => p.name === target)
-  const latest = await latestVersionTag(repoRoot, t.hash)
-  if (!latest) return { file: relFile, current, target, latest: null, latestTag: null, problems }
+  // Two rounds of parallel git calls (each git process takes 0.1-0.5 s on Windows, more
+  // while several run at once)
+  const [refList, containing, current] = await Promise.all([
+    git(repoRoot, ['for-each-ref', '--format=%(refname)', 'refs/heads/', 'refs/remotes/']).catch(() => ''),
+    git(repoRoot, ['for-each-ref', '--contains', 'HEAD', '--format=%(refname)', 'refs/heads/', 'refs/remotes/']).catch(() => ''),
+    git(repoRoot, ['symbolic-ref', '-q', '--short', 'HEAD']).then(s => s.trim(), () => ''),
+  ])
+  const branch = versionBranchOf(refsFromList(refList), data.Release)
+  const cr = crNumber(data)
+  const candidates = mergeCandidates(refList, [branch && branch.name, 'main', 'master'], current)
+  const finalized = cr ? relFile.replace(/[^/]+$/, `${cr}.json`) : null
+  const objects = [`HEAD:${relFile}`, ...(finalized ? candidates.map(c => `${c.ref}:${finalized}`) : [])]
+  const TAG_FORMAT = '--format=%(refname:short)%09%(*objectname)%09%(objectname)'
+  const [tagsOfBranch, tagsOfHead, batch] = await Promise.all([
+    branch ? git(repoRoot, ['tag', '--merged', branch.ref, TAG_FORMAT]).catch(() => '') : '',
+    git(repoRoot, ['tag', '--merged', 'HEAD', '--format=%(refname:short)']).catch(() => ''),
+    git(repoRoot, ['cat-file', '--batch-check'], { input: objects.join('\n') + '\n' }).catch(() => ''),
+  ])
+  const latest = bestVersionTag(tagsOfBranch)
+  if (!branch || !latest) return none([`No version tag (x.y.z) found on Rel-${crReleaseNumber(data.Release)}, an earlier release branch or main, so "Current version" cannot be derived.`])
+  const derived = { version: latest.version, tag: latest.tag, branch: branch.name, hash: latest.hash }
+  const result = { file: relFile, current: derived.version, target: derived.branch, latest: derived.version, latestTag: derived.tag, merged: null, problems: [] }
 
-  if (!v) {
-    problems.push(`"Current version" is missing in ${relFile}; the latest version on ${target} is ${latest.version} (tag ${latest.tag}).`)
-  } else if (compareVersions(v, versionOfTag(latest.version)) !== 0) {
-    problems.push(`"Current version" is ${current}, but the latest version on ${target} is ${latest.version} (tag ${latest.tag}). ` +
-      `Update "Current version" in ${relFile}.`)
+  // cat-file --batch-check: one line per object, "<spec> missing" if it does not exist
+  const present = batch.split('\n').filter(Boolean).map(l => !/ missing$/.test(l))
+  result.merged = crMergedFrom({ cr, candidates, draftCommitted: present[0] === true, contains: new Set(containing.split('\n').filter(Boolean)), finalizedIn: present.slice(1) })
+  if (result.merged) {
+    const m = result.merged
+    result.problems.push(m.how === 'merge'
+      ? `This CR branch has already been merged into ${m.into}${m.cr ? ` (${m.cr})` : ''}. Do not continue on it: for further changes, create a new CR branch from ${m.into}.`
+      : `${m.into} already has history/${m.cr}.json: this CR seems to be merged already (e.g. squashed), or its CR number is taken. Do not continue on a merged CR branch: for further changes, create a new CR branch from ${m.into}.`)
+    return result
   }
-  const merged = await git(repoRoot, ['merge-base', '--is-ancestor', latest.hash, 'HEAD']).then(() => true, () => false)
+  const merged = tagsOfHead.split('\n').map(s => s.trim()).includes(derived.tag)
   if (!merged) {
-    problems.push(`The latest version of ${target} (${latest.tag}) is not merged into this branch yet. ` +
-      `Merge ${target} into it (Source Control view \u203a \u22ef \u203a Branch \u203a Merge...), so the CR is based on the latest specification.`)
+    result.problems.push(`The latest version of ${derived.branch} (${derived.tag}) is not merged into this branch yet. ` +
+      `Merge ${derived.branch} into it (Source Control view \u203a \u22ef \u203a Branch \u203a Merge...), so the CR is based on the latest specification.`)
   }
-  return { file: relFile, current, target, latest: latest.version, latestTag: latest.tag, problems }
+  return result
 }
 
-module.exports = { git, listBranches, targetOf, workingCopyChanges, remoteName, isProtected, branchForRelease, versionOfTag, compareVersions, latestVersionTag, checkCRVersion, RELEASE_RE, MAIN_RE }
+/** "CR0007" for the CR number of the CR meta data, or null. */
+function crNumber(data) {
+  const n = parseInt(String(data && data.CR !== undefined ? data.CR : '').trim(), 10)
+  return Number.isFinite(n) && n > 0 ? 'CR' + String(n).padStart(4, '0') : null
+}
+
+/**
+ * Refs of the branches a CR may have been merged into, in the order of the names: local
+ * and remote-tracking (e.g. origin/main; merges happen on the server), not the working
+ * copy's own branch.
+ * @param {string} refList - Output of `git for-each-ref --format=%(refname) refs/heads/ refs/remotes/`.
+ * @returns {{name: string, ref: string}[]}
+ */
+function mergeCandidates(refList, names, current) {
+  const refs = refList.split('\n').filter(Boolean)
+  const candidates = []
+  const seen = new Set([current])
+  for (const name of names) {
+    if (!name || seen.has(name)) continue
+    seen.add(name)
+    for (const ref of refs) {
+      if (ref === `refs/heads/${name}` || (ref.startsWith('refs/remotes/') && ref.endsWith(`/${name}`) && ref.split('/').length === 4)) candidates.push({ name, ref })
+    }
+  }
+  return candidates
+}
+
+/**
+ * Whether the CR of the working copy has been merged into one of the candidate branches:
+ * - "merge": the current commit contains the draft (CRxxxx.json) and is part of the branch
+ *   (merge commit or fast-forward);
+ * - "number": the branch has the finalized history/CR####.json of the CR number (also after a
+ *   squash merge; finalize-cr renames the draft).
+ * @param {object} o
+ * @param {string|null} o.cr - e.g. "CR0007"
+ * @param {{name: string, ref: string}[]} o.candidates - See mergeCandidates().
+ * @param {boolean} o.draftCommitted - HEAD contains CRxxxx.json.
+ * @param {Set<string>} o.contains - Refs that contain HEAD.
+ * @param {boolean[]} o.finalizedIn - Per candidate: it has the finalized CR####.json.
+ * @returns {null|{into: string, how: 'merge'|'number', cr: string|null}}
+ */
+function crMergedFrom({ cr, candidates, draftCommitted, contains, finalizedIn }) {
+  if (draftCommitted) {
+    const hit = candidates.find(c => contains.has(c.ref))
+    if (hit) return { into: hit.name, how: 'merge', cr }
+  }
+  const i = cr ? finalizedIn.indexOf(true) : -1
+  return i >= 0 ? { into: candidates[i].name, how: 'number', cr } : null
+}
+module.exports = { git, listBranches, targetOf, workingCopyChanges, remoteName, isProtected, branchForRelease, versionOfTag, compareVersions, latestVersionTag, checkCRVersion, crMergedFrom, RELEASE_RE, MAIN_RE }

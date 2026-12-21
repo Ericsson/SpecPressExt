@@ -533,16 +533,6 @@
         "key": "ctrl+alt+r",
         "mac": "cmd+alt+r",
         "when": "editorTextFocus && editorLangId == markdown"
-      },
-      {
-        "command": "specpress.nextChange",
-        "key": "alt+f5",
-        "when": "focusedView == 'specpressPreview' && specpress.changeTrackingActive && !specpress.isMultiFilePreview || focusedView == 'specpressPreview' && specpress.isDiffPreview"
-      },
-      {
-        "command": "specpress.previousChange",
-        "key": "shift+alt+f5",
-        "when": "focusedView == 'specpressPreview' && specpress.changeTrackingActive && !specpress.isMultiFilePreview || focusedView == 'specpressPreview' && specpress.isDiffPreview"
       }
     ]
   },

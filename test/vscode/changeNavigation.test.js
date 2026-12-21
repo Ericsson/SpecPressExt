@@ -30,6 +30,11 @@ Module._resolveFilename = function (request, ...args) {
 }
 require.cache['vscode'] = { id: 'vscode', filename: 'vscode', loaded: true, exports: vscodeMock }
 
+// changeSeek stub: the next file with changes outside the window (null: unknown)
+let seekResult = null
+const seekPath = require.resolve('../../src/vscode/changeSeek')
+require.cache[seekPath] = { id: seekPath, filename: seekPath, loaded: true, exports: { nextChangedFileIndex: () => seekResult } }
+
 const { PreviewManager } = require('../../src/vscode/previewManager')
 
 // ── Helpers ──
@@ -107,6 +112,48 @@ test('searching upwards slides the window up', () => {
   const { send, renders } = setup({ contextStartIdx: 4, contextEndIdx: 5 })
   send({ type: 'noMoreChanges', direction: -1, sourceFile: '/spec/e.md', sourceLine: 0 })
   assert.deepStrictEqual(renders, [[0, 5]])
+})
+
+test('change tracking: jumps directly to the next file with changes (one render)', () => {
+  const { send, state, posted, renders, mgr } = setup({ changeTrackingCommit: 'abc' })
+  mgr.config = { getSpecRootForFile: () => '/spec' }
+  seekResult = 4
+  send({ type: 'noMoreChanges', direction: 1, sourceFile: '/spec/b.md', sourceLine: 4 })
+  assert.strictEqual(renders.length, 1)
+  assert.ok(state.contextStartIdx <= 3 && state.contextEndIdx >= 5, 'window around e.md')
+  assert.deepStrictEqual(state.pendingScrollTarget, { file: '/spec/d.md', line: 0 }, 'search starts in the unchanged file before it')
+  send({ type: 'webviewReady' })
+  assert.deepStrictEqual(posted.slice(-1), [{ type: 'gotoChange', direction: 1 }])
+  seekResult = null
+})
+
+test('change tracking: upwards, the search starts in the file after the target', () => {
+  const { send, state, mgr } = setup({ changeTrackingCommit: 'abc', contextStartIdx: 4, contextEndIdx: 5 })
+  mgr.config = { getSpecRootForFile: () => '/spec' }
+  seekResult = 1
+  send({ type: 'noMoreChanges', direction: -1, sourceFile: '/spec/e.md', sourceLine: 0 })
+  assert.deepStrictEqual(state.pendingScrollTarget, { file: '/spec/c.md', line: 0 })
+  seekResult = null
+})
+
+test('change tracking: no further file with changes: stops at once', () => {
+  const { send, state, renders, mgr } = setup({ changeTrackingCommit: 'abc' })
+  mgr.config = { getSpecRootForFile: () => '/spec' }
+  seekResult = -1
+  send({ type: 'noMoreChanges', direction: 1, sourceFile: '/spec/b.md', sourceLine: 4 })
+  assert.deepStrictEqual(renders, [])
+  assert.strictEqual(state._changeSeek, null)
+  assert.match(statusMessages.pop(), /no further tracked changes below/)
+  seekResult = null
+})
+
+test('change tracking: the next file with changes is adjacent: the window slides as before', () => {
+  const { send, renders, mgr } = setup({ changeTrackingCommit: 'abc' })
+  mgr.config = { getSpecRootForFile: () => '/spec' }
+  seekResult = 2
+  send({ type: 'noMoreChanges', direction: 1, sourceFile: '/spec/b.md', sourceLine: 4 })
+  assert.deepStrictEqual(renders, [[0, 5]])
+  seekResult = null
 })
 
 test('static multi-file comparison: no sliding, just the message', () => {

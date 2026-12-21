@@ -6,17 +6,14 @@
   "type": "object",
   "required": [
     "Specification",
-    "Current version",
     "Title",
     "Source to TSG",
     "Work item code",
-    "Date",
     "Category",
     "Release",
     "Reason for change",
     "Summary of change",
-    "Consequences if not approved",
-    "Clauses affected"
+    "Consequences if not approved"
   ],
   "properties": {
     "TDoc Number": {
@@ -65,7 +62,7 @@
     },
     "Current version": {
       "type": "string",
-      "description": "Current version of the specification (e.g., '17.5.0')",
+      "description": "Not to be filled in: derived by SpecPress (the latest version tag x.y.z of Rel-<Release>, else of an earlier release branch, else of main) for the cover page, and written into the approved CR (CR####.json) by the finalize-cr CI job.",
       "pattern": "^[0-9]{1,2}\\.[0-9]{1,2}\\.[0-9]{1,2}$",
       "examples": [
         "17.5.0",
@@ -187,7 +184,7 @@
     },
     "Date": {
       "type": "string",
-      "description": "Date when the CR was submitted (YYYY-MM-DD format)",
+      "description": "Optional (YYYY-MM-DD). If absent, SpecPress shows the date of the last commit of the CR branch, and the finalize-cr CI job writes that date into the approved CR (CR####.json).",
       "format": "date",
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
       "examples": [
@@ -256,7 +253,7 @@
     },
     "Clauses affected": {
       "type": "array",
-      "description": "List of specification clauses (sections) affected by this change",
+      "description": "Not to be filled in: computed by SpecPress (the clauses changed since the branch point with the target release) for the cover page, and written into the approved CR (CR####.json) by the finalize-cr CI job for the change history table.",
       "items": {
         "type": "string"
       },

@@ -4,8 +4,12 @@
 #
 #   finalize-cr  — Runs first, on pushes to "main" or "Rel-*" branches only
 #                  (enforced via rules:). Renames CRxxxx.json to CR####.json
-#                  (zero-padded CR number) and pushes the commit back to the
-#                  branch. Requires CI_PUSH_TOKEN to be set in CI/CD variables.
+#                  (zero-padded CR number), writes the derived fields into it —
+#                  "Current version" (latest version tag of the CR's release) and
+#                  "Clauses affected" (clauses changed by the merge, shown in the
+#                  change history table), and "Date" if absent (date of the last
+#                  commit of the CR branch) — and pushes the commit back to the branch. Requires
+#                  CI_PUSH_TOKEN to be set in CI/CD variables.
 #
 #   export       — Runs on every push to any branch, after finalize-cr.
 #                  First checks that all linked files (images, JsonTables, ...)
@@ -134,7 +138,8 @@ stages:
 # -----------------------------------------------------------------------------
 finalize-cr:
   stage: finalize
-  image: alpine:latest
+  # Node for specpress (derived CR fields)
+  image: node:20-alpine
   before_script:
     - |
       if [ -z "$CI_PUSH_TOKEN" ]; then
@@ -172,9 +177,29 @@ finalize-cr:
       echo "Renaming $CR_FILE → $TARGET_FILE"
       git mv "$CR_FILE" "$TARGET_FILE"
 
+      # Derived fields of the approved CR, stored in CR####.json:
+      # - Current version: the latest version tag of Rel-<Release> (else of an earlier release
+      #   branch, else of main) — needs the tags and the release branches;
+      # - Clauses affected: the clauses changed by this push (the merge of the CR): the version
+      #   before the push (CI_COMMIT_BEFORE_SHA; for a new branch: the first parent) against HEAD;
+      # - Date (only if the CR has none): the date of the last commit of the CR branch: the second
+      #   parent of a merge commit, else (fast-forward, squash) HEAD.
+      BASE="$CI_COMMIT_BEFORE_SHA"
+      if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then BASE="HEAD^1"; fi
+      DATE_OF="HEAD"
+      if git rev-parse -q --verify "HEAD^2" >/dev/null; then DATE_OF="HEAD^2"; fi
+      git fetch --unshallow --tags origin '+refs/heads/*:refs/remotes/origin/*' 2>/dev/null || git fetch --tags origin '+refs/heads/*:refs/remotes/origin/*'
+      git clone --depth 1 --branch "$SPECPRESS_REF" "$SPECPRESS_REPO" /tmp/specpress
+      (cd /tmp/specpress && npm ci --omit=dev --silent)
+      if node /tmp/specpress/lib/cli/cr-fields.js --spec-root "$SPEC_ROOT" --cr "$TARGET_FILE" --base "$BASE" --revision HEAD --date-of "$DATE_OF" --write; then
+        git add "$TARGET_FILE"
+      else
+        echo "WARNING: Current version / Clauses affected / Date could not be derived; $TARGET_FILE is committed without them."
+      fi
+
       git config user.email "ci@specpress"
       git config user.name "SpecPress CI"
-      git commit -m "Finalize ${CR_PADDED}: rename CRxxxx.json → ${CR_PADDED}.json"
+      git commit -m "Finalize ${CR_PADDED}: rename CRxxxx.json to ${CR_PADDED}.json, current version, clauses affected, date"
 
       REMOTE_URL=$(echo "$CI_PROJECT_URL.git" | sed "s|https://|https://${CI_PUSH_USER}:${CI_PUSH_TOKEN}@|")
       git push "$REMOTE_URL" HEAD:"$CI_COMMIT_REF_NAME"
@@ -187,8 +212,9 @@ finalize-cr:
 # -----------------------------------------------------------------------------
 # export: build DOCX and HTML on every push
 #
-# On CR branches (CRxxxx.json exists): generates a DOCX DIFF and an HTML DIFF
-# against the merge-base of the target release branch.
+# On CR branches (CRxxxx.json exists): generates a DOCX DIFF and an HTML DIFF of the CR
+# as merged into the latest target release branch (virtual merge; on merge conflicts:
+# against the merge-base, with a warning).
 # On regular branches: generates a plain DOCX and plain HTML export.
 #
 # Artifacts include output/export.docx and the self-contained output/export.html
@@ -238,8 +264,28 @@ export:
         fi
 
         git fetch origin "$TARGET_BRANCH" --unshallow 2>/dev/null || git fetch origin "$TARGET_BRANCH"
+        # Tags and release branches: the cover page's "Current version" is derived from them
+        git fetch --tags origin '+refs/heads/*:refs/remotes/origin/*' 2>/dev/null || true
+        # DIFF versions: the CR as merged into the latest target branch (virtual merge, computed
+        # by git without touching any branch). On merge conflicts: the branch point and the
+        # CR's HEAD, with a warning (merge the target into the CR branch and resolve them).
+        # See lib/cli/cr-diff-versions.js.
         BASE_COMMIT=$(git merge-base HEAD "origin/$TARGET_BRANCH")
-        echo "Target branch: ${TARGET_BRANCH}, Merge-base: ${BASE_COMMIT}"
+        REVISION="HEAD"
+        if CR_DIFF=$(node /tmp/specpress/lib/cli/cr-diff-versions.js --spec-root "$SPEC_ROOT" --target "origin/$TARGET_BRANCH" --name "$CI_COMMIT_REF_NAME"); then
+          eval "$CR_DIFF"
+          if [ -n "$CR_DIFF_BASE" ] && [ -n "$CR_DIFF_REVISION" ]; then
+            BASE_COMMIT="$CR_DIFF_BASE"
+            REVISION="$CR_DIFF_REVISION"
+          fi
+          if [ "$CR_DIFF_MODE" = "conflict" ]; then
+            echo "WARNING: merge conflicts with ${TARGET_BRANCH} in: ${CR_DIFF_CONFLICTS}"
+            echo "WARNING: merge ${TARGET_BRANCH} into ${CI_COMMIT_REF_NAME} and resolve them; the DIFF shows the changes since the branch point."
+          fi
+        else
+          echo "WARNING: CR DIFF versions could not be determined; DIFF against the branch point."
+        fi
+        echo "Target branch: ${TARGET_BRANCH}, base: ${BASE_COMMIT}, revision: ${REVISION}"
 
         DOCX_LABEL="${COMMIT_DATE}_${SPEC_NUMBER}_DIFF_${BRANCH_NAME}_${SHORT_SHA}.docx"
         HTML_LABEL="${COMMIT_DATE}_${SPEC_NUMBER}_DIFF_${BRANCH_NAME}_${SHORT_SHA}.html"
@@ -261,7 +307,7 @@ export:
           "$SPEC_ROOT" \
           --output "output/export.docx" \
           --base "$BASE_COMMIT" \
-          --revisions HEAD \
+          --revisions "$REVISION" \
           --backend libreoffice \
           --spec-root "$SPEC_ROOT" \
           --cr-cover-page-data "$CR_FILE" \
@@ -272,7 +318,7 @@ export:
           "$SPEC_ROOT" \
           --output "output/export.html" \
           --base "$BASE_COMMIT" \
-          --revision HEAD \
+          --revision "$REVISION" \
           --spec-root "$SPEC_ROOT" \
           --cr-cover-page-data "$CR_FILE" \
           $SHOW_TDOC

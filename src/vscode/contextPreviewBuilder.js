@@ -1,7 +1,8 @@
 const vscode = require('vscode')
 const path = require('path')
 const fs = require('fs')
-const { collectFiles, concatenateFiles, detectCRCoverPage, loadCRCoverPageData } = require('../../lib')
+const { collectFiles, concatenateFiles, detectCRCoverPage, loadCRCoverPageData, getRepoRoot } = require('../../lib')
+const { withLatestDerived, updateLatestDerived } = require('./crClauses')
 const { applyDiff } = require('./diffRenderer')
 
 /**
@@ -55,6 +56,13 @@ function buildContextPreview(state, config, ensureHandler) {
     if (crFilePath) {
       const crResult = loadCRCoverPageData(crFilePath)
       if (crResult.valid) crCoverPageData = crResult.data
+    }
+    if (crCoverPageData) {
+      // Clauses affected, Current version: the last derived values; updated in the background for the next render
+      let repoRoot = null
+      try { repoRoot = getRepoRoot(specRoot) } catch (e) { /* no git */ }
+      updateLatestDerived(crCoverPageData, { repoRoot, specRoot })
+      crCoverPageData = withLatestDerived(crCoverPageData, specRoot)
     }
   }
 

@@ -2,7 +2,7 @@ const vscode = require('vscode')
 const fs = require('fs')
 const path = require('path')
 const { execFile, spawn } = require('child_process')
-const { getGitLog, getRepoRoot, gitSync, describeCommit, collectFiles, collectFilesFromCommit, insertOmittedMarkers, findWinword } = require('../../lib')
+const { getGitLogAsync, getRepoRoot, git, gitSync, describeCommit, collectFiles, collectFilesFromCommit, insertOmittedMarkers, findWinword } = require('../../lib')
 const { RELEASE_RE: RELEASE_BRANCH_RE, MAIN_RE: MAIN_BRANCH_RE } = require('./gitBranches')
 
 const NOT_CONFIGURED_MSG = 'SpecPress: specpress.specificationRootPath is not configured. Set it in workspace settings to enable SpecPress features.'
@@ -109,20 +109,33 @@ function getCurrentBranch(repoRoot) {
 }
 
 /**
+ * Shows a failed git call of the version pickers (instead of an empty list without reason).
+ * Repeated messages within a few seconds are shown once.
+ */
+let lastGitError = { text: '', at: 0 }
+function reportGitError(what, e) {
+  const text = `SpecPress: ${what}: ${(e && e.message) || e}`
+  if (text === lastGitError.text && Date.now() - lastGitError.at < 5000) return
+  lastGitError = { text, at: Date.now() }
+  vscode.window.showWarningMessage(text)
+}
+
+/**
  * Returns all local branches (name, tip hash, last-commit date), sorted by most
  * recent commit first. Single git invocation regardless of branch count.
  * @param {string} repoRoot
- * @returns {{name: string, hash: string, date: number}[]}
+ * @returns {Promise<{name: string, hash: string, date: number}[]>}
  */
-function getAllBranchesInfo(repoRoot) {
+async function getAllBranchesInfo(repoRoot, gitOpts = {}) {
   try {
-    const raw = gitSync(repoRoot,
-      ['for-each-ref', '--sort=-committerdate', '--format=%(refname:short)%09%(objectname)%09%(committerdate:unix)', 'refs/heads/'])
+    const raw = await git(repoRoot,
+      ['for-each-ref', '--sort=-committerdate', '--format=%(refname:short)%09%(objectname)%09%(committerdate:unix)', 'refs/heads/'], gitOpts)
     return raw.trim().split('\n').filter(Boolean).map(line => {
       const [name, hash, date] = line.split('\t')
       return { name, hash, date: parseInt(date, 10) || 0 }
     })
   } catch (e) {
+    reportGitError('The branches could not be listed', e)
     return []
   }
 }
@@ -146,10 +159,10 @@ function getCurrentBranchInfo(repoRoot, allBranches) {
  * Returns local branch names (excluding the current branch), most-recently-committed first.
  * @param {string} repoRoot
  * @param {string|null} currentBranch
- * @returns {string[]}
+ * @returns {Promise<string[]>}
  */
-function listOtherBranches(repoRoot, currentBranch) {
-  return getAllBranchesInfo(repoRoot).map(b => b.name).filter(b => b && b !== currentBranch)
+async function listOtherBranches(repoRoot, currentBranch) {
+  return (await getAllBranchesInfo(repoRoot)).map(b => b.name).filter(b => b && b !== currentBranch)
 }
 
 // Candidate branches tried for the merge-base ("fork point") heuristic, in order of
@@ -170,12 +183,12 @@ const PARENT_BRANCH_CANDIDATE_LIMIT = 2
  * @param {string} repoRoot
  * @param {string} currentBranch
  * @param {string[]} candidateBranches - Already sorted by recency (most recent first).
- * @returns {{branch: string, mergeBase: string}|null}
+ * @returns {Promise<{branch: string, mergeBase: string}|null>}
  */
-function findParentBranch(repoRoot, currentBranch, candidateBranches) {
+async function findParentBranch(repoRoot, currentBranch, candidateBranches, gitOpts = {}) {
   for (const branch of candidateBranches.slice(0, PARENT_BRANCH_CANDIDATE_LIMIT)) {
     try {
-      const mergeBase = gitSync(repoRoot, ['merge-base', currentBranch, branch]).trim()
+      const mergeBase = (await git(repoRoot, ['merge-base', currentBranch, branch], gitOpts)).trim()
       if (mergeBase) return { branch, mergeBase }
     } catch (e) { /* unrelated history: merge-base fails — try the next candidate */ }
   }
@@ -189,17 +202,25 @@ function findParentBranch(repoRoot, currentBranch, candidateBranches) {
  * @param {string} repoRoot
  * @param {string} ref - Branch name, or a range like "base..tip".
  * @param {number} maxCount
- * @returns {{hash: string, shortHash: string, subject: string, refNames: string}[]}
+ * @param {object} [opts]
+ * @param {boolean} [opts.firstParent=false] - Only the branch's own line of history
+ *   (git log --first-parent): commits that came in by merging other branches are left out,
+ *   the merge commits themselves are listed.
+ * @param {string[]} [opts.exclude] - Leave out the commits reachable from these branches.
+ * @returns {Promise<{hash: string, shortHash: string, subject: string, refNames: string}[]>}
  */
-function getBranchLog(repoRoot, ref, maxCount) {
+async function getBranchLog(repoRoot, ref, maxCount, opts = {}) {
   if (!ref || String(ref).startsWith('-')) return []
+  const exclude = (opts.exclude || []).filter(b => b && !String(b).startsWith('-'))
   try {
-    const raw = gitSync(repoRoot, ['log', ref, '--format=%H%x09%h%x09%s%x09%D', '-n', String(maxCount)])
+    const raw = await git(repoRoot, ['log', ...(opts.firstParent ? ['--first-parent'] : []), '--format=%H%x09%h%x09%s%x09%D', '-n', String(maxCount),
+      ref, ...(exclude.length ? ['--not', ...exclude] : []), '--'])
     return raw.trim().split('\n').filter(Boolean).map(line => {
       const [hash, shortHash, subject, refNames] = line.split('\t')
       return { hash, shortHash, subject, refNames: refNames || '' }
     })
   } catch (e) {
+    reportGitError(`The versions of "${ref}" could not be listed`, e)
     return []
   }
 }
@@ -226,15 +247,15 @@ function isLikelyProtectedBranch(name) {
  * size (see getCurrentBranchInfo, getAllBranchesInfo, findParentBranch).
  *
  * @param {string} repoRoot
- * @returns {{items: object[], current: {name:string,hash:string}|null, parent: {branch:string,mergeBase:string}|null}}
+ * @returns {Promise<{items: object[], current: {name:string,hash:string}|null, parent: {branch:string,mergeBase:string}|null}>}
  */
 const BRANCH_LIST_LIMIT = 20
 // Max commits shown when the user drills into a single branch (step 2).
 const BRANCH_COMMIT_LIMIT = 100
 
-function buildBranchStepItems(repoRoot) {
+async function buildBranchStepItems(repoRoot, gitOpts = {}) {
   const items = []
-  const allBranches = getAllBranchesInfo(repoRoot)
+  const allBranches = await getAllBranchesInfo(repoRoot, gitOpts)
   const current = getCurrentBranchInfo(repoRoot, allBranches)
 
   // No branches at all is unusual (detached HEAD in a repo with no local branches, a
@@ -242,7 +263,7 @@ function buildBranchStepItems(repoRoot) {
   // offers something useful.
   if (!current && allBranches.length === 0) {
     try {
-      const log = getGitLog(repoRoot, 200)
+      const log = await getGitLogAsync(repoRoot, 200, gitOpts)
       log.forEach(entry => {
         const refs = entry.refNames ? ` (${entry.refNames})` : ''
         items.push({
@@ -256,7 +277,7 @@ function buildBranchStepItems(repoRoot) {
   }
 
   const otherBranches = allBranches.map(b => b.name).filter(b => current ? b !== current.name : true)
-  const parent = current ? findParentBranch(repoRoot, current.name, otherBranches) : null
+  const parent = current ? await findParentBranch(repoRoot, current.name, otherBranches, gitOpts) : null
 
   if (current) {
     items.push({
@@ -303,6 +324,29 @@ function buildBranchStepItems(repoRoot) {
   })
 
   return { items, current, parent }
+}
+
+/** repoRoot → Promise of buildBranchStepItems(), prepared in the background */
+const branchStepCache = new Map()
+
+/**
+ * Reads the branch list of the version picker (pickCommit step 1) in the background, with
+ * low priority, so the picker opens at once. Only for repositories whose ref changes are
+ * watched (see invalidateBranchStep): the list must be dropped when branches or commits change.
+ * @param {string} repoRoot
+ * @returns {Promise<object>|undefined} The preparation (for tests)
+ */
+function prefetchBranchStep(repoRoot) {
+  if (!repoRoot) return
+  const p = buildBranchStepItems(repoRoot, { lowPriority: true })
+  p.catch(() => { if (branchStepCache.get(repoRoot) === p) branchStepCache.delete(repoRoot) })
+  branchStepCache.set(repoRoot, p)
+  return p
+}
+
+/** Drops the prepared branch list (a branch, commit or HEAD changed). */
+function invalidateBranchStep(repoRoot) {
+  branchStepCache.delete(repoRoot)
 }
 
 /**
@@ -398,7 +442,9 @@ async function pickCommit(repoRoot, prompt, options = {}) {
     pinnedItems.push({ label: '$(file-directory) Local files (current workspace)', description: '', commitRef: '', alwaysShow: true })
   }
 
-  const { items: branchStepItems } = buildBranchStepItems(repoRoot)
+  // Prepared in the background (see prefetchBranchStep), else read now
+  const prepared = branchStepCache.get(repoRoot)
+  const { items: branchStepItems } = await (prepared ? prepared.catch(() => buildBranchStepItems(repoRoot)) : buildBranchStepItems(repoRoot))
 
   while (true) {
     const picked = await showPickerWithTypedFallback([...pinnedItems, ...branchStepItems], prompt)
@@ -408,7 +454,7 @@ async function pickCommit(repoRoot, prompt, options = {}) {
 
     if (picked.branchRef) {
       // Step 2: pick a specific commit from within the chosen branch only.
-      const branchLog = getBranchLog(repoRoot, picked.branchRef, BRANCH_COMMIT_LIMIT)
+      const branchLog = await getBranchLog(repoRoot, picked.branchRef, BRANCH_COMMIT_LIMIT)
       const commitItems = branchLog.map((entry, i) => {
         // refNames (from %D) lists every ref at this exact commit, including the
         // branch being browsed itself — drop that one so only *other* branches/tags
@@ -642,10 +688,10 @@ function warnIfMscgenMissing() {
  * "This branch (name)", "Main branch", the release branches (Rel-20, Rel-21, ...), then the
  * other branches by recent activity.
  * @param {string} repoRoot
- * @returns {{name: string, label: string, kind: 'current'|'main'|'release'|'other', hash: string}[]}
+ * @returns {Promise<{name: string, label: string, kind: 'current'|'main'|'release'|'other', hash: string}[]>}
  */
-function listBranchChoices(repoRoot) {
-  const all = getAllBranchesInfo(repoRoot)
+async function listBranchChoices(repoRoot) {
+  const all = await getAllBranchesInfo(repoRoot)
   const current = getCurrentBranchInfo(repoRoot, all)
   const out = []
   const used = new Set()
@@ -670,16 +716,34 @@ function listBranchChoices(repoRoot) {
  * @param {string} repoRoot
  * @param {string} branch
  * @param {number} [max=200]
- * @returns {{ref: string, shortHash: string, subject: string, tags: string[], latest: boolean}[]}
+ * @param {object} [opts]
+ * @param {boolean} [opts.firstParent] - See getBranchLog.
+ * @param {string[]} [opts.baseBranches] - Branches the branch was created from (main, Rel-x).
+ *   When given, the list ends at the branch point: the commits of those branches before it
+ *   are left out, the branch point itself is the last entry (`branchPoint: true`).
+ * @returns {Promise<{ref: string, shortHash: string, subject: string, tags: string[], latest: boolean, branchPoint?: boolean}[]>}
  */
-function listBranchVersions(repoRoot, branch, max = 200) {
-  return getBranchLog(repoRoot, branch, max).map((e, i) => ({
+async function listBranchVersions(repoRoot, branch, max = 200, opts = {}) {
+  const base = (opts.baseBranches || []).filter(b => b !== branch)
+  const entry = (e, i) => ({
     ref: e.hash,
     shortHash: e.shortHash,
     subject: e.subject,
     tags: (e.refNames || '').split(', ').filter(r => r.startsWith('tag: ')).map(r => r.slice(5)),
     latest: i === 0,
-  }))
+  })
+  if (!base.length) return (await getBranchLog(repoRoot, branch, max, opts)).map(entry)
+
+  const own = await getBranchLog(repoRoot, branch, max, { firstParent: opts.firstParent, exclude: base })
+  const list = own.map(entry)
+  if (own.length >= max) return list // truncated: the branch point is further down
+  // Branch point: the first parent of the oldest own commit on the branch's first-parent line
+  // (without own commits: the branch tip itself)
+  const line = opts.firstParent ? own : await getBranchLog(repoRoot, branch, max, { firstParent: true, exclude: base })
+  const pointRef = line.length ? line[line.length - 1].hash + '^1' : branch
+  const [point] = await getBranchLog(repoRoot, pointRef, 1)
+  if (point && !list.some(v => v.ref === point.hash)) list.push(Object.assign(entry(point, list.length), { branchPoint: true }))
+  return list
 }
 
 /**
@@ -713,6 +777,8 @@ async function pickDiffSectionScope() {
 
 module.exports = {
   NOT_CONFIGURED_MSG,
+  prefetchBranchStep,
+  invalidateBranchStep,
   formatExportTimestamp,
   showExportNotification,
   pickCommit,
