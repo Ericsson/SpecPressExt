@@ -1,0 +1,29 @@
+/* Preview header and options area (see header.js). Put into the page by previewView.js. */
+#sp-header { position: fixed; top: 0; left: 0; right: 0; z-index: 10000;
+  background: var(--vscode-sideBar-background, #f3f3f3); color: var(--vscode-sideBar-foreground, #333);
+  border: 1px solid var(--vscode-button-background, #0078d4); border-radius: 3px;
+  font-family: var(--vscode-font-family, sans-serif); font-size: 12px; }
+#sp-header .sp-row { display: flex; align-items: center; gap: 4px; padding: 3px 6px; }
+#sp-header .sp-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sp-header button { flex: 0 0 auto; background: transparent; color: inherit; border: 1px solid transparent;
+  border-radius: 3px; padding: 1px 6px; cursor: pointer; font: inherit; }
+#sp-header button:hover:not(:disabled) { background: var(--vscode-toolbar-hoverBackground, rgba(0,0,0,.08)); }
+#sp-header button:disabled { opacity: .4; cursor: default; }
+#sp-header button.sp-on { border-color: var(--vscode-focusBorder, #0078d4); }
+#sp-header .sp-more { display: none; padding: 4px 8px 6px; border-top: 1px solid var(--vscode-sideBarSectionHeader-border, #ddd);
+  max-height: 70vh; overflow: auto; }
+#sp-header.sp-expanded .sp-more { display: block; }
+/* While a version list of the export form is open, the options area may use (almost) the
+   whole height of the view, so that the list is not cut off at the header's lower edge */
+#sp-header.sp-tall .sp-more { max-height: calc(100vh - 40px); }
+/* The options button (Releases and CRs; Export) stands out */
+#sp-header #sp-expand { background: var(--vscode-button-background, #0078d4); color: var(--vscode-button-foreground, #fff);
+  border-color: transparent; font-weight: bold; padding: 1px 8px; }
+#sp-header #sp-expand:hover { background: var(--vscode-button-hoverBackground, #026ec1); }
+#sp-header.sp-expanded #sp-expand { outline: 2px solid var(--vscode-focusBorder, #0078d4); outline-offset: 1px; }
+#sp-header label { cursor: pointer; }
+/* Bar over the preview element of the editor's cursor line (scrollSync.js), while the editor
+   drives the sync. Spans almost the page width; multiply keeps the text dark. */
+#sp-cursor-hl { position: absolute; left: 2px; right: 2px; display: none; pointer-events: none; z-index: 9999;
+  background: rgba(255, 196, 0, 0.16); mix-blend-mode: multiply; border-radius: 2px;
+  border-left: 4px solid rgba(230, 160, 0, 0.85); border-right: 4px solid rgba(230, 160, 0, 0.85); }

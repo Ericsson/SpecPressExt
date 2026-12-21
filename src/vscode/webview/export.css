@@ -1,0 +1,43 @@
+/* Export form (see export.js). Put into the page by previewView.js. */
+#sp-export { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--vscode-sideBarSectionHeader-border, #ddd); }
+#sp-export .sp-ex-title { font-weight: 600; margin-bottom: 4px; }
+#sp-export .sp-ex-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+#sp-export .sp-ex-lbl { flex: 0 0 82px; opacity: .85; }
+#sp-export .sp-ex-hint { opacity: .75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+#sp-export button { background: transparent; color: inherit; border: 1px solid var(--vscode-input-border, #bbb); border-radius: 3px;
+  padding: 1px 7px; cursor: pointer; font: inherit; }
+#sp-export button:hover:not(:disabled) { background: var(--vscode-toolbar-hoverBackground, rgba(0,0,0,.08)); }
+#sp-export button:disabled { opacity: .4; cursor: default; }
+#sp-export button.sp-on { background: var(--vscode-button-background, #0078d4); color: var(--vscode-button-foreground, #fff); border-color: transparent; }
+#sp-export button.sp-ex-go { background: var(--vscode-button-background, #0078d4); color: var(--vscode-button-foreground, #fff); border-color: transparent; padding: 3px 14px; }
+#sp-export button.sp-ex-go:hover:not(:disabled), #sp-export button.sp-on:hover:not(:disabled) { background: var(--vscode-button-hoverBackground, #026ec1); }
+#sp-export input[type=text], #sp-export select { background: var(--vscode-input-background, #fff); color: var(--vscode-input-foreground, #333);
+  border: 1px solid var(--vscode-input-border, #bbb); border-radius: 2px; padding: 2px 4px; font: inherit; min-width: 0; }
+#sp-export .sp-ex-ver { display: flex; align-items: center; gap: 4px; margin: 3px 0; flex-wrap: wrap; }
+#sp-export .sp-ex-ver .sp-ex-lbl { flex-basis: 82px; }
+#sp-export .sp-ex-combo { position: relative; flex: 1 1 150px; min-width: 120px; }
+#sp-export .sp-ex-combo input { width: 100%; box-sizing: border-box; }
+#sp-export .sp-ex-author { flex: 0 1 110px; width: 110px; }
+#sp-export .sp-ex-dd { position: absolute; left: 0; right: 0; top: 100%; z-index: 20000; max-height: min(65vh, 460px); overflow: auto; display: none;
+  background: var(--vscode-dropdown-background, #fff); color: var(--vscode-dropdown-foreground, #333);
+  border: 1px solid var(--vscode-dropdown-border, #bbb); box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+#sp-export .sp-ex-dd.sp-open { display: block; }
+#sp-export .sp-ex-opt { padding: 2px 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#sp-export .sp-ex-opt:hover, #sp-export .sp-ex-opt.sp-active { background: var(--vscode-list-hoverBackground, rgba(0,0,0,.08)); }
+#sp-export .sp-ex-badge { display: inline-block; font-size: 10px; padding: 0 4px; margin-right: 5px; border-radius: 3px;
+  background: var(--vscode-badge-background, #ddd); color: var(--vscode-badge-foreground, #333); }
+#sp-export .sp-ex-badge.sp-tag { background: #c68400; color: #fff; }
+#sp-export .sp-ex-sub { opacity: .7; margin-left: 6px; }
+#sp-export .sp-ex-opt.sp-ex-untagged { padding-left: 26px; opacity: .9; }
+#sp-export .sp-ex-opt.sp-ex-back { font-weight: 600; border-bottom: 1px solid var(--vscode-dropdown-border, #ccc); position: sticky; top: 0;
+  background: var(--vscode-dropdown-background, #fff); }
+#sp-export .sp-ex-tagname { font-weight: 600; margin-right: 6px; }
+#sp-export .sp-ex-opt.sp-ex-toggle { opacity: .9; border-bottom: 1px solid var(--vscode-dropdown-border, #ccc); }
+#sp-export .sp-ex-hash { font-family: var(--vscode-editor-font-family, monospace); }
+#sp-export .sp-ex-more { float: right; opacity: .6; }
+#sp-export .sp-ex-folderin { flex: 1 1 150px; }
+#sp-export .sp-ex-name { flex: 1 1 150px; }
+#sp-export .sp-ex-status { opacity: .8; }
+/* "CR DIFF against its target": highlighted, it sets both versions at once */
+#sp-export button.sp-ex-crdiff { border: 1px solid var(--vscode-button-background, #0078d4); color: var(--vscode-textLink-foreground, #0078d4); font-weight: 600; }
+#sp-export button.sp-ex-crdiff:hover:not(:disabled) { background: var(--vscode-button-background, #0078d4); color: var(--vscode-button-foreground, #fff); }

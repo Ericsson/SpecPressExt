@@ -1,0 +1,22 @@
+/* Document outline of the preview (see outline.js). Put into the page by previewView.js. */
+#sp-outline { position: fixed; left: 0; bottom: 0; top: 30px; width: 260px; display: none; flex-direction: column;
+  z-index: 10001; background: var(--vscode-sideBar-background, #f3f3f3); color: var(--vscode-sideBar-foreground, #333);
+  border-right: 1px solid var(--vscode-sideBarSectionHeader-border, #ccc);
+  font-family: var(--vscode-font-family, sans-serif); font-size: 12px; }
+body.sp-outline-open #sp-outline { display: flex; }
+body.sp-outline-overlay #sp-outline { box-shadow: 3px 0 10px rgba(0,0,0,.3); }
+#sp-outline .sp-ol-tools { flex: 0 0 auto; display: flex; gap: 4px; padding: 3px 6px;
+  border-bottom: 1px solid var(--vscode-sideBarSectionHeader-border, #ddd); }
+#sp-outline .sp-ol-tools button { background: transparent; color: inherit; border: 1px solid transparent; border-radius: 3px;
+  padding: 1px 6px; cursor: pointer; font: inherit; }
+#sp-outline .sp-ol-tools button:hover { background: var(--vscode-toolbar-hoverBackground, rgba(0,0,0,.08)); }
+#sp-ol-list { flex: 1 1 auto; overflow: auto; padding: 2px 0 6px; }
+#sp-outline .sp-ol-row { display: flex; align-items: baseline; white-space: nowrap; cursor: pointer; padding: 1px 6px 1px 0; }
+#sp-outline .sp-ol-row:hover { background: var(--vscode-list-hoverBackground, rgba(0,0,0,.06)); }
+#sp-outline .sp-ol-row.sp-ol-current { background: var(--vscode-list-inactiveSelectionBackground, rgba(0,120,212,.15)); font-weight: 600; }
+#sp-outline .sp-ol-twisty { flex: 0 0 14px; width: 14px; text-align: center; opacity: .75; }
+#sp-outline .sp-ol-num { margin-right: 6px; }
+#sp-outline .sp-ol-title { overflow: hidden; text-overflow: ellipsis; }
+#sp-outline .sp-ol-msg { padding: 6px 8px; opacity: .8; white-space: normal; }
+#sp-ol-handle { position: absolute; top: 0; bottom: 0; right: -3px; width: 6px; cursor: col-resize; }
+body.sp-outline-split #sp-cursor-hl { left: calc(var(--sp-outline-w, 260px) + 6px); }

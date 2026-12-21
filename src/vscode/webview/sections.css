@@ -1,0 +1,10 @@
+/* Foldable sections of the options area (see sections.js). Put into the page by previewView.js. */
+.sp-sec { margin-top: 6px; border-top: 1px solid var(--vscode-sideBarSectionHeader-border, #ddd); padding-top: 4px; }
+.sp-sec-head { cursor: pointer; font-weight: 600; user-select: none; padding: 2px 0; }
+.sp-sec-sel { font-weight: normal; opacity: .75; margin-left: 8px; }
+.sp-sec-sel:empty { display: none; }
+.sp-sec-head::before { content: '\25B8'; display: inline-block; width: 14px; opacity: .75; }
+.sp-sec.sp-open > .sp-sec-head::before { content: '\25BE'; }
+.sp-sec-body { display: none; padding: 2px 0 4px 14px; }
+.sp-sec.sp-open > .sp-sec-body { display: block; }
+#sp-export { margin-top: 0; padding-top: 0; border-top: none; }
