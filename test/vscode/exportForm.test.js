@@ -38,12 +38,17 @@ const config = {
   getExportFolder: (last) => last || path.join(root, 'out'),
   wsRoot: root,
 }
-function makeForm() {
+/**
+ * Export form with a fixed DOCX backend, so that the tests do not depend on the programs of
+ * the machine (Word: 5 versions, LibreOffice: 2, none: 1, e.g. on a CI runner).
+ */
+function makeForm(backends = { word: false, libreoffice: true }) {
   const store = new Map()
   const posted = []
   const context = { workspaceState: { get: (k, d) => store.has(k) ? store.get(k) : d, update: (k, v) => { store.set(k, v); return Promise.resolve() } } }
   const state = { currentEditor: { document: { uri: uri(file) } }, lastExportFolder: null }
   const form = new ExportForm({ state, config, context, extensionDir: root, post: (m) => posted.push(m) })
+  form._backends = backends
   return { form, posted, store }
 }
 
@@ -216,6 +221,16 @@ function makeForm() {
     s.versions = [{ ref: '', label: 'Local files' }]
     await form.handle({ type: 'spExportChange', settings: s })
     assert.deepStrictEqual(posted.filter(m => m.type === 'spExportCover').pop().options.map(o => o.value), ['none', 'standard'])
+
+    // Without Word and LibreOffice a DOCX has one version only (no DIFF): the first one counts;
+    // as HTML (two versions) the newest one
+    const bare = makeForm({ word: false, libreoffice: false })
+    const s2 = bare.form.settings
+    s2.versions = [{ ref: '', label: 'Local files' }, { ref: crCommit, label: 'CR' }]
+    assert.ok(!(await bare.form.data()).coverOptions.some(o => o.value === 'cr'), 'DOCX without backend: the working copy is exported')
+    s2.format = 'html'
+    await bare.form.handle({ type: 'spExportChange', settings: s2 })
+    assert.deepStrictEqual(bare.posted.filter(m => m.type === 'spExportCover').pop().options.map(o => o.value), ['none', 'standard', 'cr'], 'HTML DIFF: the CR commit')
   })
 
   await test('"CR DIFF against its target": the latest target as base, the CR branch merged into it as 1st revision', async () => {

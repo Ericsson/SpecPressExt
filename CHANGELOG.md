@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-21
+
+### Fixed
+
+- **Test of the export form failed without Word and LibreOffice** (e.g. on the GitHub runner, which stopped the release of 0.9.1): the test of the CR cover page of another branch assumed a DOCX backend for a DIFF of two versions. The export form tests now use a fixed backend and also check the case without one. No change of the extension itself.
+
 ## [0.9.1] - 2026-12-21
 
 ### Added
