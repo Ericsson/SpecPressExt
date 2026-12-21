@@ -1,24 +1,10 @@
+const { test } = require('node:test')
+const { installVscodeMock } = require('./support/vscode')
 const assert = require('assert')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
-const Module = require('module')
 const { execFileSync } = require('child_process')
-
-let passed = 0
-let failed = 0
-
-async function test(name, fn) {
-  try {
-    await fn()
-    console.log(`  ✓ ${name}`)
-    passed++
-  } catch (e) {
-    console.log(`  ✗ ${name}`)
-    console.log(`    ${e.message}`)
-    failed++
-  }
-}
 
 // ── Mock vscode ──
 class Range { constructor(sl, sc, el, ec) { this.start = { line: sl, character: sc }; this.end = { line: el, character: ec } } }
@@ -44,12 +30,7 @@ const vscodeMock = {
   },
   commands: { executeCommand: (c) => commands.push(c) },
 }
-const origResolve = Module._resolveFilename
-Module._resolveFilename = function (request, ...args) {
-  if (request === 'vscode') return 'vscode'
-  return origResolve.call(this, request, ...args)
-}
-require.cache['vscode'] = { id: 'vscode', filename: 'vscode', loaded: true, exports: vscodeMock }
+installVscodeMock(vscodeMock)
 
 const { confirmLinksBeforeExport, checkLinksCommand } = require('../../src/vscode/linkCheck')
 
@@ -78,7 +59,6 @@ const uris = [{ fsPath: specRoot }]
 const reset = () => { dialogs.length = 0; commands.length = 0; nextAnswer = undefined }
 
 async function run() {
-  console.log('link check')
 
   await test('local export with a missing image: modal warning, diagnostics, cancel stops the export', async () => {
     reset()
@@ -137,8 +117,6 @@ async function run() {
   })
 
   fs.rmSync(repoRoot, { recursive: true, force: true })
-  console.log(`\n${passed} passed, ${failed} failed`)
-  process.exit(failed > 0 ? 1 : 0)
 }
 
 run()

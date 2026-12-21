@@ -1,23 +1,9 @@
+const { test } = require('node:test')
+const { installVscodeMock } = require('./support/vscode')
 const assert = require('assert')
 const path = require('path')
 const fs = require('fs')
 const os = require('os')
-const Module = require('module')
-
-let passed = 0
-let failed = 0
-
-async function test(name, fn) {
-  try {
-    await fn()
-    console.log(`  ✓ ${name}`)
-    passed++
-  } catch (e) {
-    console.log(`  ✗ ${name}`)
-    console.log(`    ${e.message}`)
-    failed++
-  }
-}
 
 // ── Mock vscode module ────────────────────────────────────────
 
@@ -53,12 +39,7 @@ const vscodeMock = {
   }
 }
 
-const origResolve = Module._resolveFilename
-Module._resolveFilename = function (request, ...args) {
-  if (request === 'vscode') return 'vscode'
-  return origResolve.call(this, request, ...args)
-}
-require.cache['vscode'] = { id: 'vscode', filename: 'vscode', loaded: true, exports: vscodeMock }
+installVscodeMock(vscodeMock)
 
 const { JsonTableEditorProvider } = require('../../src/vscode/jsonTableEditor')
 
@@ -71,7 +52,6 @@ function resetMocks() {
 // ── renderCell tests ──────────────────────────────────────────
 
 async function run() {
-  console.log('renderCell')
 
   const provider = new JsonTableEditorProvider({})
 
@@ -118,10 +98,6 @@ async function run() {
     assert.ok(html.includes('42'))
   })
 
-  // ── escapeAttr tests ──────────────────────────────────────────
-
-  console.log('\nescapeAttr')
-
   await test('escapes ampersand', async () => {
     assert.ok(provider.escapeAttr('a&b').includes('&amp;'))
   })
@@ -135,10 +111,6 @@ async function run() {
     assert.ok(result.includes('&lt;'))
     assert.ok(result.includes('&gt;'))
   })
-
-  // ── getHtml tests ─────────────────────────────────────────────
-
-  console.log('\ngetHtml')
 
   await test('generates valid HTML with table', async () => {
     const html = provider.getHtml({
@@ -231,10 +203,6 @@ async function run() {
     }
   })
 
-  // ── openEditor tests ──────────────────────────────────────────
-
-  console.log('\nopenEditor')
-
   await test('rejects non-JsonTable JSON', async () => {
     resetMocks()
     const tmpFile = path.join(os.tmpdir(), `test_notjt_${Date.now()}.json`)
@@ -279,10 +247,6 @@ async function run() {
     await JsonTableEditorProvider.openEditor(vscodeMock, null)
     assert.strictEqual(mockErrors.length, 1)
   })
-
-  // ── openOrCreate tests ────────────────────────────────────────
-
-  console.log('\nopenOrCreate')
 
   await test('creates new file from JsonTable link', async () => {
     resetMocks()
@@ -337,9 +301,6 @@ async function run() {
     await JsonTableEditorProvider.openOrCreate(vscodeMock)
     assert.strictEqual(mockErrors.length, 1)
   })
-
-  console.log(`\n${passed} passed, ${failed} failed`)
-  process.exit(failed > 0 ? 1 : 0)
 }
 
 run()

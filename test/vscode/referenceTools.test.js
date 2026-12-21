@@ -1,23 +1,10 @@
 // Tests for src/vscode/referenceTools.js (reference tooltip, live link check) with a mocked vscode module.
+const { test, after } = require('node:test')
+const { installVscodeMock } = require('./support/vscode')
 const assert = require('assert')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
-const Module = require('module')
-
-let passed = 0
-let failed = 0
-function test(name, fn) {
-  try {
-    fn()
-    console.log(`  \u2713 ${name}`)
-    passed++
-  } catch (e) {
-    console.log(`  \u2717 ${name}`)
-    console.log(`    ${e.message}`)
-    failed++
-  }
-}
 
 // ── Mock vscode ──
 const diagnostics = new Map()
@@ -32,11 +19,7 @@ const vscodeMock = {
   workspace: { textDocuments: [] },
   languages: { createDiagnosticCollection: () => ({ set: (u, d) => diagnostics.set(u.fsPath, d), delete: (u) => diagnostics.delete(u.fsPath) }) },
 }
-const origLoad = Module._load
-Module._load = function (request, parent, isMain) {
-  if (request === 'vscode') return vscodeMock
-  return origLoad.call(this, request, parent, isMain)
-}
+installVscodeMock(vscodeMock)
 const { ReferenceHoverProvider, LiveLinkCheck } = require('../../src/vscode/referenceTools')
 
 // ── Fixture spec ──
@@ -53,8 +36,6 @@ const doc = {
   lineAt: (n) => ({ text: fs.readFileSync(from, 'utf8').split('\n')[n] }),
 }
 const hover = (line, col) => new ReferenceHoverProvider(config).provideHover(doc, { line, character: col })
-
-console.log('referenceTools')
 
 test('tooltip of a figure reference: derived number, caption and file', () => {
   const h = hover(2, 8)
@@ -86,6 +67,4 @@ test('live check: missing reference targets are reported in the Problems panel',
   assert.strictEqual(d[0].range.start.line, 3)
 })
 
-fs.rmSync(root, { recursive: true, force: true })
-console.log(`\n${passed} passed, ${failed} failed`)
-process.exit(failed ? 1 : 0)
+after(() => { fs.rmSync(root, { recursive: true, force: true }) })

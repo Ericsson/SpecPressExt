@@ -1,41 +1,9 @@
+const { test } = require('node:test')
+const { installVscodeMock } = require('./support/vscode')
 const assert = require('assert')
 const path = require('path')
 const fs = require('fs')
 const os = require('os')
-const Module = require('module')
-
-let passed = 0
-let failed = 0
-
-function test(name, fn) {
-  try {
-    fn()
-    console.log(`  ✓ ${name}`)
-    passed++
-  } catch (e) {
-    console.log(`  ✗ ${name}`)
-    console.log(`    ${e.message}`)
-    if (e.stack) {
-      console.log(`    ${e.stack.split('\n').slice(1, 3).join('\n')}`)
-    }
-    failed++
-  }
-}
-
-async function testAsync(name, fn) {
-  try {
-    await fn()
-    console.log(`  ✓ ${name}`)
-    passed++
-  } catch (e) {
-    console.log(`  ✗ ${name}`)
-    console.log(`    ${e.message}`)
-    if (e.stack) {
-      console.log(`    ${e.stack.split('\n').slice(1, 3).join('\n')}`)
-    }
-    failed++
-  }
-}
 
 // ── Mock vscode module ────────────────────────────────────────
 
@@ -100,12 +68,7 @@ const vscodeMock = {
 }
 
 // Intercept require('vscode')
-const origResolve = Module._resolveFilename
-Module._resolveFilename = function (request, ...args) {
-  if (request === 'vscode') return 'vscode'
-  return origResolve.call(this, request, ...args)
-}
-require.cache['vscode'] = { id: 'vscode', filename: 'vscode', loaded: true, exports: vscodeMock }
+installVscodeMock(vscodeMock)
 
 // Now require the modules under test
 const { ConfigLoader } = require('../../src/vscode/configLoader')
@@ -155,10 +118,6 @@ function cleanupTempFolder(dir) {
     fs.rmSync(dir, { recursive: true, force: true })
   }
 }
-
-// ── BcTreeProvider tests ──────────────────────────────────────
-
-console.log('BcTreeProvider')
 
 test('constructor initializes with default values', () => {
   resetMocks()
@@ -251,7 +210,7 @@ test('setTypeFilters updates type filters and refreshes', () => {
   assert.strictEqual(provider.loadBands, false)
 })
 
-testAsync('applyFilters filters by BC ID', async () => {
+test('applyFilters filters by BC ID', async () => {
   resetMocks()
   const config = new ConfigLoader()
   const provider = new BcTreeProvider(config, {})
@@ -269,7 +228,7 @@ testAsync('applyFilters filters by BC ID', async () => {
   assert.strictEqual(filtered[0].bcId, 'CA_n1A')
 })
 
-testAsync('applyFilters filters by band numbers', async () => {
+test('applyFilters filters by band numbers', async () => {
   resetMocks()
   const config = new ConfigLoader()
   const provider = new BcTreeProvider(config, {})
@@ -289,7 +248,7 @@ testAsync('applyFilters filters by band numbers', async () => {
   assert.ok(filtered.some(f => f.bcId === 'CA_n1A'))
 })
 
-testAsync('applyFilters "only" mode requires all BC bands to be in filter list', async () => {
+test('applyFilters "only" mode requires all BC bands to be in filter list', async () => {
   resetMocks()
   const config = new ConfigLoader()
   const provider = new BcTreeProvider(config, {})
@@ -327,7 +286,7 @@ test('getAllBands returns unique band list', () => {
   assert.deepStrictEqual(bands.sort(), ['n1', 'n3', 'n77', 'n78'])
 })
 
-testAsync('getChildren shows config hint when not configured', async () => {
+test('getChildren shows config hint when not configured', async () => {
   resetMocks()
   mockConfig.bandCombinationFolder = ''
   
@@ -340,7 +299,7 @@ testAsync('getChildren shows config hint when not configured', async () => {
   assert.strictEqual(children[0].itemType, 'hint')
 })
 
-testAsync('getChildren shows empty state when no files found', async () => {
+test('getChildren shows empty state when no files found', async () => {
   resetMocks()
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bc-empty-'))
   mockWsRoot = tmpDir
@@ -357,7 +316,7 @@ testAsync('getChildren shows empty state when no files found', async () => {
   cleanupTempFolder(tmpDir)
 })
 
-testAsync('getChildren returns BC items when files exist', async () => {
+test('getChildren returns BC items when files exist', async () => {
   resetMocks()
   const tmpDir = createTempBcFolder()
   mockWsRoot = tmpDir
@@ -399,6 +358,3 @@ test('dispose cleans up config change listener', () => {
   provider.dispose()
   assert.strictEqual(disposed, true)
 })
-
-console.log(`\n${passed} passed, ${failed} failed`)
-process.exit(failed > 0 ? 1 : 0)

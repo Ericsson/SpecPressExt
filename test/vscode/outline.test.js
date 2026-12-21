@@ -1,23 +1,10 @@
 // Tests for src/vscode/outline.js (headings with derived section numbers for the preview outline).
+const { test, after } = require('node:test')
 const assert = require('assert')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const { OutlineCache, levelOf } = require('../../src/vscode/outline')
-
-let passed = 0
-let failed = 0
-function test(name, fn) {
-  try {
-    fn()
-    console.log(`  \u2713 ${name}`)
-    passed++
-  } catch (e) {
-    console.log(`  \u2717 ${name}`)
-    console.log(`    ${e.message}`)
-    failed++
-  }
-}
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-outline-test-'))
 const spec = path.join(root, 'spec')
@@ -29,8 +16,6 @@ const write = (rel, text) => {
 }
 const a = write('05 Arch/01 Overview.md', '## x.x Overview\n\ntext\n\n### x.x.1 Details\n\n#### x.x.1.1 More\n')
 const b = write('05 Arch/02 Parts.md', '## x.x Parts\n\nNo number here:\n\n### Plain\n')
-
-console.log('outline')
 
 test('levelOf counts the parts of the section number', () => {
   assert.strictEqual(levelOf('5'), 1)
@@ -82,25 +67,16 @@ test('folders without a file of their own get their heading from the folder name
   assert.strictEqual(items[5].file, c, 'a folder heading opens the folder\'s first file')
 })
 
-;(async () => {
-  // Background variant (outline closed): same result; stops when a newer request came in
+test('background variant: same headings; a newer request stops it', async () => {
+  // Background variant (outline closed)
   const files = [a, b]
   const read = (f) => fs.readFileSync(f, 'utf8')
-  try {
-    const items = await new OutlineCache().headingsInBackground(spec, files, read)
-    assert.deepStrictEqual(items, new OutlineCache().headings(spec, files, read))
-    const many = Array.from({ length: 400 }, () => a)
-    let current = true
-    const slow = (f) => { const s = Date.now(); while (Date.now() - s < 1) { /* 1 ms per file */ } current = false; return read(f) }
-    assert.strictEqual(await new OutlineCache().headingsInBackground(spec, many, slow, () => current), null)
-    console.log('  \u2713 background variant: same headings; a newer request stops it')
-    passed++
-  } catch (e) {
-    console.log('  \u2717 background variant: same headings; a newer request stops it')
-    console.log(`    ${e.message}`)
-    failed++
-  }
-  fs.rmSync(root, { recursive: true, force: true })
-  console.log(`\n${passed} passed, ${failed} failed`)
-  process.exit(failed ? 1 : 0)
-})()
+  const items = await new OutlineCache().headingsInBackground(spec, files, read)
+  assert.deepStrictEqual(items, new OutlineCache().headings(spec, files, read))
+  const many = Array.from({ length: 400 }, () => a)
+  let current = true
+  const slow = (f) => { const s = Date.now(); while (Date.now() - s < 1) { /* 1 ms per file */ } current = false; return read(f) }
+  assert.strictEqual(await new OutlineCache().headingsInBackground(spec, many, slow, () => current), null)
+})
+
+after(() => fs.rmSync(root, { recursive: true, force: true }))

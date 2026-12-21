@@ -1,44 +1,10 @@
+const { test } = require('node:test')
+const { installVscodeMock } = require('./support/vscode')
 const assert = require('assert')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const { execSync } = require('child_process')
-const Module = require('module')
-
-let passed = 0
-let failed = 0
-const asyncTests = []
-
-function test(name, fn) {
-  try {
-    fn()
-    console.log(`  ✓ ${name}`)
-    passed++
-  } catch (e) {
-    console.log(`  ✗ ${name}`)
-    console.log(`    ${e.message}`)
-    failed++
-  }
-}
-
-/** Queues an async test to run sequentially after all sync tests (see runAsyncTests). */
-function testAsync(name, fn) {
-  asyncTests.push({ name, fn })
-}
-
-async function runAsyncTests() {
-  for (const { name, fn } of asyncTests) {
-    try {
-      await fn()
-      console.log(`  ✓ ${name}`)
-      passed++
-    } catch (e) {
-      console.log(`  ✗ ${name}`)
-      console.log(`    ${e.message}`)
-      failed++
-    }
-  }
-}
 
 // ── Mock vscode module ──────────────────────────────────────────────────────────
 // QuickPickItemKind is touched by the branch-grouping helpers; createQuickPick is a
@@ -90,12 +56,7 @@ async function quickPick(n) {
   return created[n - 1]
 }
 
-const origResolve = Module._resolveFilename
-Module._resolveFilename = function (request, ...args) {
-  if (request === 'vscode') return 'vscode'
-  return origResolve.call(this, request, ...args)
-}
-require.cache['vscode'] = { id: 'vscode', filename: 'vscode', loaded: true, exports: vscodeMock }
+installVscodeMock(vscodeMock)
 
 const {
   getCurrentBranch,
@@ -135,10 +96,6 @@ function cleanup(dir) {
   fs.rmSync(dir, { recursive: true, force: true })
 }
 
-// ── Tests: branch + parent detection ────────────────────────────────────────────
-
-console.log('Branch detection helpers')
-
 test('getCurrentBranch returns the active branch name (reads .git/HEAD directly)', () => {
   const repo = makeRepo()
   try {
@@ -158,7 +115,7 @@ test('getCurrentBranch returns null on detached HEAD', () => {
   } finally { cleanup(repo) }
 })
 
-testAsync('getAllBranchesInfo returns name, hash, and date for every local branch', async () => {
+test('getAllBranchesInfo returns name, hash, and date for every local branch', async () => {
   const repo = makeRepo()
   try {
     commit(repo, 'a', 'c1')
@@ -174,7 +131,7 @@ testAsync('getAllBranchesInfo returns name, hash, and date for every local branc
   } finally { cleanup(repo) }
 })
 
-testAsync('getCurrentBranchInfo resolves the current branch tip hash from a pre-fetched branch list', async () => {
+test('getCurrentBranchInfo resolves the current branch tip hash from a pre-fetched branch list', async () => {
   const repo = makeRepo()
   try {
     commit(repo, 'a', 'c1')
@@ -185,7 +142,7 @@ testAsync('getCurrentBranchInfo resolves the current branch tip hash from a pre-
   } finally { cleanup(repo) }
 })
 
-testAsync('listOtherBranches excludes the current branch', async () => {
+test('listOtherBranches excludes the current branch', async () => {
   const repo = makeRepo()
   try {
     commit(repo, 'a', 'c1')
@@ -196,7 +153,7 @@ testAsync('listOtherBranches excludes the current branch', async () => {
   } finally { cleanup(repo) }
 })
 
-testAsync('findParentBranch identifies the branch sharing a merge-base with the current branch', async () => {
+test('findParentBranch identifies the branch sharing a merge-base with the current branch', async () => {
   const repo = makeRepo()
   try {
     commit(repo, 'a', 'c1 on main')
@@ -211,7 +168,7 @@ testAsync('findParentBranch identifies the branch sharing a merge-base with the 
   } finally { cleanup(repo) }
 })
 
-testAsync('findParentBranch tries the next candidate when the first has unrelated history', async () => {
+test('findParentBranch tries the next candidate when the first has unrelated history', async () => {
   const repo = makeRepo()
   try {
     commit(repo, 'a', 'c1 on main')
@@ -232,7 +189,7 @@ testAsync('findParentBranch tries the next candidate when the first has unrelate
   } finally { cleanup(repo) }
 })
 
-testAsync('findParentBranch returns null when no candidate branches exist', async () => {
+test('findParentBranch returns null when no candidate branches exist', async () => {
   const repo = makeRepo()
   try {
     commit(repo, 'a', 'c1')
@@ -240,7 +197,7 @@ testAsync('findParentBranch returns null when no candidate branches exist', asyn
   } finally { cleanup(repo) }
 })
 
-testAsync('getBranchLog returns commits newest-first with ref decorations', async () => {
+test('getBranchLog returns commits newest-first with ref decorations', async () => {
   const repo = makeRepo()
   try {
     commit(repo, 'a', 'c1')
@@ -259,11 +216,7 @@ test('isLikelyProtectedBranch recognizes common mainline branch names', () => {
   assert.ok(!isLikelyProtectedBranch('my-feature'))
 })
 
-// ── Tests: buildBranchStepItems (step 1) ────────────────────────────────────────
-
-console.log('\nbuildBranchStepItems (step 1)')
-
-testAsync('pins HEAD and BRANCH POINT, then lists branches with current/parent/protected tags', async () => {
+test('pins HEAD and BRANCH POINT, then lists branches with current/parent/protected tags', async () => {
   const repo = makeRepo()
   try {
     commit(repo, 'a', 'c1 on main')
@@ -299,7 +252,7 @@ testAsync('pins HEAD and BRANCH POINT, then lists branches with current/parent/p
   } finally { cleanup(repo) }
 })
 
-testAsync('falls back to a flat commit list when there are no branches at all (detached HEAD, no local branches)', async () => {
+test('falls back to a flat commit list when there are no branches at all (detached HEAD, no local branches)', async () => {
   const repo = makeRepo()
   try {
     commit(repo, 'a', 'c1')
@@ -315,7 +268,7 @@ testAsync('falls back to a flat commit list when there are no branches at all (d
   } finally { cleanup(repo) }
 })
 
-testAsync('works on a single-branch repo (no parent branch to detect)', async () => {
+test('works on a single-branch repo (no parent branch to detect)', async () => {
   const repo = makeRepo()
   try {
     commit(repo, 'a', 'only commit')
@@ -326,10 +279,6 @@ testAsync('works on a single-branch repo (no parent branch to detect)', async ()
     assert.ok(items.some(i => i.label && i.label.includes('HEAD of current branch (main)')))
   } finally { cleanup(repo) }
 })
-
-// ── Tests: matchesTyped ─────────────────────────────────────────────────────────
-
-console.log('\nmatchesTyped')
 
 test('matchesTyped is true when typed text appears in the label', () => {
   assert.strictEqual(matchesTyped({ label: '$(git-commit) abc1234', description: 'fix bug' }, 'abc1234'), true)
@@ -347,11 +296,7 @@ test('matchesTyped is false when typed text matches neither label nor descriptio
   assert.strictEqual(matchesTyped({ label: '$(file-directory) Local files (current workspace)', description: '' }, 'f3a9c21e8b7d'), false)
 })
 
-// ── Tests: pickCommit — step 1 (pasted hash, pinned items, cancellation) ────────
-
-console.log('\npickCommit — step 1')
-
-testAsync('pasted hash is used even though the pinned "Local files" item is still active', async () => {
+test('pasted hash is used even though the pinned "Local files" item is still active', async () => {
   const repo = makeRepo()
   try {
     commit(repo, 'a', 'c1')
@@ -373,7 +318,7 @@ testAsync('pasted hash is used even though the pinned "Local files" item is stil
   } finally { cleanup(repo) }
 })
 
-testAsync('pressing Enter on the pinned HEAD item selects the current branch tip', async () => {
+test('pressing Enter on the pinned HEAD item selects the current branch tip', async () => {
   const repo = makeRepo()
   try {
     commit(repo, 'a', 'c1')
@@ -393,7 +338,7 @@ testAsync('pressing Enter on the pinned HEAD item selects the current branch tip
   } finally { cleanup(repo) }
 })
 
-testAsync('cancelling step 1 (hide without accept) resolves to null', async () => {
+test('cancelling step 1 (hide without accept) resolves to null', async () => {
   const repo = makeRepo()
   try {
     commit(repo, 'a', 'c1')
@@ -406,11 +351,7 @@ testAsync('cancelling step 1 (hide without accept) resolves to null', async () =
   } finally { cleanup(repo) }
 })
 
-// ── Tests: pickCommit — step 2 (drilling into a branch) ─────────────────────────
-
-console.log('\npickCommit — step 2 (branch drill-down)')
-
-testAsync('picking a branch item opens a second picker scoped to that branch, and selecting a commit returns its hash', async () => {
+test('picking a branch item opens a second picker scoped to that branch, and selecting a commit returns its hash', async () => {
   const repo = makeRepo()
   try {
     commit(repo, 'a', 'c1 on main')
@@ -446,7 +387,7 @@ testAsync('picking a branch item opens a second picker scoped to that branch, an
   } finally { cleanup(repo) }
 })
 
-testAsync('cancelling step 2 returns to step 1 instead of cancelling the whole picker', async () => {
+test('cancelling step 2 returns to step 1 instead of cancelling the whole picker', async () => {
   const repo = makeRepo()
   try {
     commit(repo, 'a', 'c1 on main')
@@ -481,7 +422,7 @@ testAsync('cancelling step 2 returns to step 1 instead of cancelling the whole p
   } finally { cleanup(repo) }
 })
 
-testAsync('pickCommit uses the branch list prepared in the background until it is invalidated', async () => {
+test('pickCommit uses the branch list prepared in the background until it is invalidated', async () => {
   const { prefetchBranchStep, invalidateBranchStep } = require('../../src/vscode/helpers')
   const repo = makeRepo()
   try {
@@ -501,9 +442,4 @@ testAsync('pickCommit uses the branch list prepared in the background until it i
     invalidateBranchStep(repo)
     assert.ok((await labels()).some(l => l.includes('later')), 'read again after a ref change')
   } finally { invalidateBranchStep(repo); cleanup(repo) }
-})
-
-runAsyncTests().then(() => {
-  console.log(`\n${passed} passed, ${failed} failed`)
-  process.exit(failed > 0 ? 1 : 0)
 })

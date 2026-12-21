@@ -1,20 +1,6 @@
+const { test } = require('node:test')
+const { installVscodeMock } = require('./support/vscode')
 const assert = require('assert')
-const Module = require('module')
-
-let passed = 0
-let failed = 0
-
-function test(name, fn) {
-  try {
-    fn()
-    console.log(`  ✓ ${name}`)
-    passed++
-  } catch (e) {
-    console.log(`  ✗ ${name}`)
-    console.log(`    ${e.message}`)
-    failed++
-  }
-}
 
 // ── Mock vscode module ──
 
@@ -37,12 +23,7 @@ const vscodeMock = {
   Range
 }
 
-const origResolve = Module._resolveFilename
-Module._resolveFilename = function (request, ...args) {
-  if (request === 'vscode') return 'vscode'
-  return origResolve.call(this, request, ...args)
-}
-require.cache['vscode'] = { id: 'vscode', filename: 'vscode', loaded: true, exports: vscodeMock }
+installVscodeMock(vscodeMock)
 
 const {
   validateCommentPosition,
@@ -120,10 +101,6 @@ function extractSnippet(doc, line, col) {
   return snippet
 }
 
-// ── Tests ──
-
-console.log('validateCommentPosition - exact match')
-
 test('returns valid when snippet matches at original position', () => {
   const doc = createMockDocument('Hello world, this is a test document with some content.')
   const snippet = extractSnippet(doc, 0, 10)
@@ -173,8 +150,6 @@ test('returns valid for reply with null lineSnippet', () => {
   assert.strictEqual(result.status, 'reply')
 })
 
-console.log('\nvalidateCommentPosition - line out of range')
-
 test('returns line-out-of-range when line exceeds document', () => {
   const doc = createMockDocument('Only one line')
   const comment = { lineNumber: 5, columnNumber: 0, lineSnippet: 'something' }
@@ -183,8 +158,6 @@ test('returns line-out-of-range when line exceeds document', () => {
   assert.strictEqual(result.status, 'line-out-of-range')
   assert.strictEqual(result.suggestedPosition, null)
 })
-
-console.log('\nvalidateCommentPosition - moved content')
 
 test('detects content moved down by inserted lines', () => {
   // Use long lines so the ±20 char snippet stays within the target line
@@ -242,8 +215,6 @@ test('reports distance from original position', () => {
   assert.ok(result.distance >= 1, 'distance should be at least 1')
 })
 
-console.log('\nvalidateCommentPosition - not found')
-
 test('returns not-found when snippet is completely gone', () => {
   const doc = createMockDocument('Completely different content\nNothing matches')
   const comment = { lineNumber: 0, columnNumber: 0, lineSnippet: 'XYZZY unique text that does not exist anywhere' }
@@ -267,8 +238,6 @@ test('returns not-found when content moved beyond search radius', () => {
   assert.strictEqual(result.valid, false)
   assert.strictEqual(result.status, 'not-found')
 })
-
-console.log('\nfindSnippetNearby - fuzzy matching')
 
 test('finds snippet with normalized whitespace', () => {
   const doc = createMockDocument('aaa\nbbb\nThe   target   text\nccc')
@@ -303,54 +272,42 @@ test('finds snippet at same line different column', () => {
   }
 })
 
-console.log('\nvalidateAllCommentsForFile')
-
-test('returns empty array when all comments are valid', () => {
+test('returns empty array when all comments are valid', async () => {
   const doc = createMockDocument('Hello world, this is a test document with enough content for snippets.')
   const snippet = extractSnippet(doc, 0, 10)
   const comments = [
     { commentId: '1', lineNumber: 0, columnNumber: 10, lineSnippet: snippet }
   ]
-  const results = validateAllCommentsForFile(comments, doc)
-  // validateAllCommentsForFile is async but our mock is sync-compatible
-  Promise.resolve(results).then(r => {
-    assert.strictEqual(r.length, 0)
-  })
-  // Synchronous assertion for the test framework
+  assert.strictEqual((await validateAllCommentsForFile(comments, doc)).length, 0)
   const syncResult = validateCommentPosition(comments[0], doc)
   assert.strictEqual(syncResult.valid, true)
 })
 
-test('skips reply comments (only validates parents)', () => {
+test('skips reply comments (only validates parents)', async () => {
   const doc = createMockDocument('Some content')
   const comments = [
     { commentId: '1', lineNumber: 99, columnNumber: 0, lineSnippet: 'nonexistent', replyTo: 'parent1' }
   ]
   // Replies should be skipped entirely
-  const result = validateAllCommentsForFile(comments, doc)
-  Promise.resolve(result).then(r => {
-    assert.strictEqual(r.length, 0, 'should skip replies')
-  })
+  assert.strictEqual((await validateAllCommentsForFile(comments, doc)).length, 0, 'should skip replies')
 })
 
-test('returns moved comments with suggested positions', () => {
+test('returns moved comments with suggested positions', async () => {
+  // Anchor at column 20: the snippet (20 characters before it) lies within the line
   const originalDoc = createMockDocument('aaa\nbbb\nThe unique target line\nccc')
-  const snippet = extractSnippet(originalDoc, 2, 5)
+  const snippet = extractSnippet(originalDoc, 2, 20)
 
   // Target moved to line 3
   const modifiedDoc = createMockDocument('aaa\nbbb\nnew line\nThe unique target line\nccc')
   const comments = [
-    { commentId: '1', lineNumber: 2, columnNumber: 5, lineSnippet: snippet }
+    { commentId: '1', lineNumber: 2, columnNumber: 20, lineSnippet: snippet }
   ]
-  const result = validateAllCommentsForFile(comments, modifiedDoc)
-  Promise.resolve(result).then(r => {
-    assert.strictEqual(r.length, 1)
-    assert.strictEqual(r[0].validation.status, 'moved')
-    assert.strictEqual(r[0].validation.suggestedPosition.line, 3)
-  })
+  const r = await validateAllCommentsForFile(comments, modifiedDoc)
+  assert.strictEqual(r.length, 1)
+  assert.strictEqual(r[0].validation.status, 'moved')
+  assert.strictEqual(r[0].validation.suggestedPosition.line, 3)
+  assert.strictEqual(r[0].validation.suggestedPosition.character, 20)
 })
-
-console.log('\nvalidateCommentPosition - column 0 default')
 
 test('handles missing columnNumber (defaults to 0)', () => {
   const doc = createMockDocument('The content at the start of the line is here for testing.')
@@ -361,6 +318,3 @@ test('handles missing columnNumber (defaults to 0)', () => {
   // When cursor is at column 0, there are no characters before it, so snippet is empty
   assert.strictEqual(result.status, 'no-snippet')
 })
-
-console.log(`\n${passed} passed, ${failed} failed`)
-process.exit(failed > 0 ? 1 : 0)

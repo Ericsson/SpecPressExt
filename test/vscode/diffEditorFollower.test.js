@@ -1,21 +1,8 @@
 // Tests for src/vscode/diffEditorFollower.js (git diff detection) with a mocked vscode module.
+const { test } = require('node:test')
+const { installVscodeMock } = require('./support/vscode')
 const assert = require('assert')
 const path = require('path')
-const Module = require('module')
-
-let passed = 0
-let failed = 0
-function test(name, fn) {
-  try {
-    fn()
-    console.log(`  \u2713 ${name}`)
-    passed++
-  } catch (e) {
-    console.log(`  \u2717 ${name}`)
-    console.log(`    ${e.message}`)
-    failed++
-  }
-}
 
 // ── Mock vscode ──
 const specRoot = path.resolve('/repo/spec')
@@ -38,11 +25,7 @@ const vscodeMock = {
     tabGroups: { all: [], activeTabGroup: null },
   },
 }
-const origLoad = Module._load
-Module._load = function (request, parent, isMain) {
-  if (request === 'vscode') return vscodeMock
-  return origLoad.call(this, request, parent, isMain)
-}
+installVscodeMock(vscodeMock)
 
 const { getActiveDiff, parseSide, UNKNOWN } = require('../../src/vscode/diffEditorFollower')
 const config = { isInsideSpecRoot: (f) => path.resolve(f).startsWith(specRoot) }
@@ -53,8 +36,6 @@ function setScene({ editors = [], groups = [], active = 0 }) {
   const all = groups.map(input => ({ activeTab: input ? { input } : null }))
   vscodeMock.window.tabGroups = { all, activeTabGroup: all[active] || null }
 }
-
-console.log('diffEditorFollower')
 
 test('parseSide: file, index ("~" and ""), commit, other schemes', () => {
   assert.deepStrictEqual(parseSide(fileUri(specFile)), { kind: 'local', fsPath: specFile })
@@ -109,6 +90,3 @@ test('a non-text tab (e.g. the preview) is UNKNOWN, a plain text tab is no diff'
   setScene({ editors: [plain], groups: [new TabInputText(fileUri(specFile))] })
   assert.strictEqual(getActiveDiff(config, plain), null)
 })
-
-console.log(`\n${passed} passed, ${failed} failed`)
-process.exit(failed ? 1 : 0)

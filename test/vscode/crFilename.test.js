@@ -1,41 +1,15 @@
+const { test } = require('node:test')
+const { installVscodeMock } = require('./support/vscode')
 const assert = require('assert')
 
-let passed = 0
-let failed = 0
-
-function test(name, fn) {
-  try {
-    fn()
-    console.log(`  ✓ ${name}`)
-    passed++
-  } catch (e) {
-    console.log(`  ✗ ${name}`)
-    console.log(`    ${e.message}`)
-    failed++
-  }
-}
-
 // ── Mock vscode module ──
-const Module = require('module')
-const origResolve = Module._resolveFilename
-Module._resolveFilename = function (request, ...args) {
-  if (request === 'vscode') return 'vscode'
-  return origResolve.call(this, request, ...args)
-}
-require.cache['vscode'] = {
-  id: 'vscode', filename: 'vscode', loaded: true,
-  exports: {
-    window: { showInformationMessage: () => Promise.resolve(null) },
-    env: { openExternal: () => {} },
-    Uri: { file: (p) => ({ fsPath: p }) }
-  }
-}
+installVscodeMock({
+  window: { showInformationMessage: () => Promise.resolve(null) },
+  env: { openExternal: () => {} },
+  Uri: { file: (p) => ({ fsPath: p }) },
+})
 
 const { generateCRFilename, formatExportTimestamp } = require('../../src/vscode/helpers')
-
-// ── generateCRFilename ──
-
-console.log('generateCRFilename - basic functionality')
 
 test('generates filename with all required fields', () => {
   const crData = {
@@ -104,8 +78,6 @@ test('includes revision suffix when rev > 0', () => {
   assert.ok(filename.includes('CR1234r3'), 'should include r3 suffix')
 })
 
-console.log('\ngenerateCRFilename - CR number formatting')
-
 test('pads CR number with leading zeros to 4 digits', () => {
   const crData = {
     Release: 19,
@@ -138,8 +110,6 @@ test('handles 1-digit CR numbers', () => {
   const filename = generateCRFilename(crData)
   assert.ok(filename.includes('CR0005'), 'should pad to 4 digits')
 })
-
-console.log('\ngenerateCRFilename - title sanitization')
 
 test('replaces spaces with underscores', () => {
   const crData = {
@@ -207,8 +177,6 @@ test('truncates title to 50 characters', () => {
   assert.ok(titlePart.length <= 50, `Title part should be <= 50 chars, got ${titlePart.length}`)
 })
 
-console.log('\ngenerateCRFilename - specification formats')
-
 test('handles simple spec numbers', () => {
   const crData = {
     Release: 19,
@@ -231,8 +199,6 @@ test('handles spec numbers with dash', () => {
   assert.ok(filename.includes('R18-38.101-1'), 'should include spec with dash')
 })
 
-console.log('\ngenerateCRFilename - release numbers')
-
 test('handles single-digit release', () => {
   const crData = {
     Release: 8,
@@ -254,8 +220,6 @@ test('handles double-digit release', () => {
   const filename = generateCRFilename(crData)
   assert.ok(filename.includes('R20-'), 'should include double-digit release')
 })
-
-console.log('\ngenerateCRFilename - missing fields')
 
 test('returns null when crData is null', () => {
   const filename = generateCRFilename(null)
@@ -340,8 +304,6 @@ test('returns null when Title is empty string', () => {
   assert.strictEqual(filename, null, 'should return null for empty title')
 })
 
-console.log('\ngenerateCRFilename - complete examples')
-
 test('example 1: typical CR with revision', () => {
   const crData = {
     Release: 19,
@@ -379,8 +341,6 @@ test('example 3: spec with dash, high CR number', () => {
   assert.ok(/^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}_R18-38\.101-1_CR5678r1_Editorial_corrections\.docx$/.test(filename),
     `Filename format incorrect: ${filename}`)
 })
-
-console.log('\ngenerateCRFilename - edge cases')
 
 test('handles title with only special characters', () => {
   const crData = {
@@ -430,8 +390,6 @@ test('handles very high revision number', () => {
   assert.ok(filename.includes('CR1234r99'), 'should handle high revision')
 })
 
-console.log('\ngenerateCRFilename - error handling')
-
 test('handles exception gracefully', () => {
   const crData = {
     Release: 19,
@@ -442,6 +400,3 @@ test('handles exception gracefully', () => {
   const filename = generateCRFilename(crData)
   assert.strictEqual(filename, null, 'should return null on error')
 })
-
-console.log(`\n${passed} passed, ${failed} failed`)
-process.exit(failed > 0 ? 1 : 0)

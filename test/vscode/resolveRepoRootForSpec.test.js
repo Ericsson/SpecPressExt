@@ -1,42 +1,21 @@
+const { test } = require('node:test')
+const { installVscodeMock } = require('./support/vscode')
 const assert = require('assert')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const { execSync } = require('child_process')
-const Module = require('module')
-
-let passed = 0
-let failed = 0
-
-function test(name, fn) {
-  try {
-    fn()
-    console.log(`  ✓ ${name}`)
-    passed++
-  } catch (e) {
-    console.log(`  ✗ ${name}`)
-    console.log(`    ${e.message}`)
-    failed++
-  }
-}
 
 // Mock vscode (resolveRepoRootForSpec itself doesn't touch vscode, but helpers.js
 // requires it at module scope for other exports).
 const vscodeMock = { QuickPickItemKind: { Separator: -1 }, window: {} }
-const origResolve = Module._resolveFilename
-Module._resolveFilename = function (request, ...args) {
-  if (request === 'vscode') return 'vscode'
-  return origResolve.call(this, request, ...args)
-}
-require.cache['vscode'] = { id: 'vscode', filename: 'vscode', loaded: true, exports: vscodeMock }
+installVscodeMock(vscodeMock)
 
 const { resolveRepoRootForSpec } = require('../../src/vscode/helpers')
 
 function run(cwd, cmd) {
   execSync(cmd, { cwd, encoding: 'utf8' })
 }
-
-console.log('resolveRepoRootForSpec')
 
 test('plain (non-git) folder: falls back to specRoot\'s parent, not specRoot itself', () => {
   // Regression test for: mermaid/MSC-Gen diagrams showing an empty placeholder in the
@@ -93,6 +72,3 @@ test('specRoot equal to a filesystem root falls back to the provided fallback (n
 test('empty specRoot returns the fallback unchanged', () => {
   assert.strictEqual(resolveRepoRootForSpec('', '/some/fallback'), '/some/fallback')
 })
-
-console.log(`\n${passed} passed, ${failed} failed`)
-process.exit(failed > 0 ? 1 : 0)

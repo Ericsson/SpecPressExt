@@ -1,25 +1,12 @@
 // Tests for src/vscode/gitBranches.js and src/vscode/releaseForm.js on temporary git
 // repositories (a bare "origin" and two clones), with a mocked vscode module.
+const { test } = require('node:test')
+const { installVscodeMock } = require('./support/vscode')
 const assert = require('assert')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const { execFileSync } = require('child_process')
-const Module = require('module')
-
-let passed = 0
-let failed = 0
-async function test(name, fn) {
-  try {
-    await fn()
-    console.log(`  \u2713 ${name}`)
-    passed++
-  } catch (e) {
-    console.log(`  \u2717 ${name}`)
-    console.log(`    ${e.message}`)
-    failed++
-  }
-}
 
 const dialogs = []          // [message, options, buttons]
 let answers = []            // queued answers of showWarningMessage
@@ -33,11 +20,7 @@ const vscodeMock = {
     withProgress: async (o, fn) => fn({ report() {} }),
   },
 }
-const origLoad = Module._load
-Module._load = function (request, parent, isMain) {
-  if (request === 'vscode') return vscodeMock
-  return origLoad.call(this, request, parent, isMain)
-}
+installVscodeMock(vscodeMock)
 const { listBranches, targetOf, workingCopyChanges } = require('../../src/vscode/gitBranches')
 const { ReleaseForm } = require('../../src/vscode/releaseForm')
 
@@ -80,7 +63,6 @@ function makeForm(repo) {
 }
 
 ;(async () => {
-  console.log('releaseForm')
 
   await test('protected branches main, Rel-20, Rel-21; CR branches (local and remote-only) newest first', async () => {
     const br = await listBranches(a)
@@ -253,6 +235,4 @@ function makeForm(repo) {
   })
 
   fs.rmSync(tmp, { recursive: true, force: true })
-  console.log(`\n${passed} passed, ${failed} failed`)
-  process.exit(failed ? 1 : 0)
 })()

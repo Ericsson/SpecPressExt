@@ -1,24 +1,11 @@
 // Tests for src/vscode/exportForm.js (export form in the preview side bar) with a mocked vscode module.
+const { test } = require('node:test')
+const { installVscodeMock } = require('./support/vscode')
 const assert = require('assert')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const { execFileSync } = require('child_process')
-const Module = require('module')
-
-let passed = 0
-let failed = 0
-async function test(name, fn) {
-  try {
-    await fn()
-    console.log(`  \u2713 ${name}`)
-    passed++
-  } catch (e) {
-    console.log(`  \u2717 ${name}`)
-    console.log(`    ${e.message}`)
-    failed++
-  }
-}
 
 const uri = (p) => ({ fsPath: p, scheme: 'file', toString: () => 'file://' + p })
 const vscodeMock = {
@@ -26,11 +13,7 @@ const vscodeMock = {
   window: { activeTextEditor: null, showErrorMessage: async () => {}, showWarningMessage: async () => {} },
   QuickPickItemKind: { Separator: -1 },
 }
-const origLoad = Module._load
-Module._load = function (request, parent, isMain) {
-  if (request === 'vscode') return vscodeMock
-  return origLoad.call(this, request, parent, isMain)
-}
+installVscodeMock(vscodeMock)
 const { ExportForm, authorSuggestion } = require('../../src/vscode/exportForm')
 
 // Small git repository with a tag
@@ -65,7 +48,6 @@ function makeForm() {
 }
 
 ;(async () => {
-  console.log('exportForm')
 
   await test('defaults: DOCX of the entire specification, local files, no cover page', () => {
     const { form } = makeForm()
@@ -265,6 +247,4 @@ function makeForm() {
   })
 
   fs.rmSync(root, { recursive: true, force: true })
-  console.log(`\n${passed} passed, ${failed} failed`)
-  process.exit(failed ? 1 : 0)
 })()

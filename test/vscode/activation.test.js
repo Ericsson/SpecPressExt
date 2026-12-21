@@ -1,22 +1,9 @@
 // Smoke test of src/extension.js activate(): with a vscode mock that stubs every API, all
 // commands declared in package.json are registered, and deactivate() runs.
+const { test } = require('node:test')
+const { installVscodeMock } = require('./support/vscode')
 const assert = require('assert')
 const path = require('path')
-const Module = require('module')
-
-let passed = 0
-let failed = 0
-function test(name, fn) {
-  try {
-    fn()
-    console.log(`  \u2713 ${name}`)
-    passed++
-  } catch (e) {
-    console.log(`  \u2717 ${name}`)
-    console.log(`    ${e.stack || e.message}`)
-    failed++
-  }
-}
 
 /** A value for any API: callable, constructible, and with stubs for every property. */
 function auto() {
@@ -55,16 +42,10 @@ Object.assign(vscodeMock, {
     visibleTextEditors: [],
   }),
 })
-const origLoad = Module._load
-Module._load = function (request, parent, isMain) {
-  if (request === 'vscode') return vscodeMock
-  return origLoad.call(this, request, parent, isMain)
-}
+installVscodeMock(vscodeMock)
 
 const { activate, deactivate } = require('../../src/extension')
 const pkg = require('../../package.json')
-
-console.log('activation')
 
 const subscriptions = []
 const context = {
@@ -89,6 +70,3 @@ test('activate() registers every command declared in package.json', () => {
 test('deactivate() runs', () => {
   deactivate()
 })
-
-console.log(`\n${passed} passed, ${failed} failed`)
-process.exit(failed ? 1 : 0)

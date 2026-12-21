@@ -1,20 +1,6 @@
+const { test } = require('node:test')
+const { installVscodeMock } = require('./support/vscode')
 const assert = require('assert')
-const Module = require('module')
-
-let passed = 0
-let failed = 0
-
-function test(name, fn) {
-  try {
-    fn()
-    console.log(`  ✓ ${name}`)
-    passed++
-  } catch (e) {
-    console.log(`  ✗ ${name}`)
-    console.log(`    ${e.message}`)
-    failed++
-  }
-}
 
 // ── Mock vscode ──
 const statusMessages = []
@@ -23,12 +9,7 @@ const vscodeMock = {
   commands: { executeCommand: () => {} },
   Uri: { file: (p) => ({ fsPath: p }) },
 }
-const origResolve = Module._resolveFilename
-Module._resolveFilename = function (request, ...args) {
-  if (request === 'vscode') return 'vscode'
-  return origResolve.call(this, request, ...args)
-}
-require.cache['vscode'] = { id: 'vscode', filename: 'vscode', loaded: true, exports: vscodeMock }
+installVscodeMock(vscodeMock)
 
 // changeSeek stub: the next file with changes outside the window (null: unknown)
 let seekResult = null
@@ -65,8 +46,6 @@ function setup(stateOverrides = {}) {
   statusMessages.length = 0
   return { mgr, state, posted, renders, send: (m) => onMessage(m) }
 }
-
-console.log('tracked change navigation')
 
 test('next/previous post a gotoChange message to the webview', () => {
   const { mgr, posted } = setup()
@@ -162,6 +141,3 @@ test('static multi-file comparison: no sliding, just the message', () => {
   assert.deepStrictEqual(renders, [])
   assert.match(statusMessages.pop(), /no further tracked changes above/)
 })
-
-console.log(`\n${passed} passed, ${failed} failed`)
-process.exit(failed > 0 ? 1 : 0)

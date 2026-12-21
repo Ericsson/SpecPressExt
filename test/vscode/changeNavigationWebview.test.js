@@ -2,25 +2,11 @@
  * Tests the tracked-change navigation of the preview webview script (scrollSync.js)
  * in a vm sandbox with a minimal fake DOM (no layout engine available in node).
  */
+const { test } = require('node:test')
 const assert = require('assert')
 const fs = require('fs')
 const path = require('path')
 const vm = require('vm')
-
-let passed = 0
-let failed = 0
-
-function test(name, fn) {
-  try {
-    fn()
-    console.log(`  ✓ ${name}`)
-    passed++
-  } catch (e) {
-    console.log(`  ✗ ${name}`)
-    console.log(`    ${e.message}`)
-    failed++
-  }
-}
 
 // ── Minimal fake DOM ──
 
@@ -111,8 +97,6 @@ function page(changes) {
   posted.length = 0
   vm.runInNewContext(script, { ...sandbox })
 }
-
-console.log('webview change navigation')
 
 test('next jumps to the first change and places it at 30% of the viewport', () => {
   page([{ tag: 'ins', top: 1500 }, { tag: 'del', top: 3000 }])
@@ -246,6 +230,3 @@ test('the preview element of the cursor line is highlighted while the editor dri
     delete doc.getElementById; delete doc.createElement; delete doc.body
   }
 })
-
-console.log(`\n${passed} passed, ${failed} failed`)
-process.exit(failed > 0 ? 1 : 0)

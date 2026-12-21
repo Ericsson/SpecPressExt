@@ -1,29 +1,10 @@
+const { test } = require('node:test')
+const { installVscodeMock } = require('./support/vscode')
 const assert = require('assert')
 const path = require('path')
-const Module = require('module')
-
-let passed = 0
-let failed = 0
-
-function test(name, fn) {
-  try {
-    fn()
-    console.log(`  ✓ ${name}`)
-    passed++
-  } catch (e) {
-    console.log(`  ✗ ${name}`)
-    console.log(`    ${e.message}`)
-    failed++
-  }
-}
 
 // ── Mock vscode (required by specpress/lib/md2html/frontPage) ──
-const origResolve = Module._resolveFilename
-Module._resolveFilename = function (request, ...args) {
-  if (request === 'vscode') return 'vscode'
-  return origResolve.call(this, request, ...args)
-}
-require.cache['vscode'] = { id: 'vscode', filename: 'vscode', loaded: true, exports: {} }
+installVscodeMock({})
 
 const { applyDiff } = require('../../src/vscode/diffRenderer')
 
@@ -94,10 +75,6 @@ function wrapHtml(body) {
   return `<html><head></head><body>${body}</body></html>`
 }
 
-// ── Tests ──
-
-console.log('applyDiff - disabled')
-
 test('returns original HTML when change tracking is disabled', () => {
   const state = makeDisabledState()
   const handler = makeHandler()
@@ -115,8 +92,6 @@ test('returns original HTML when changeTrackingBaseline is null', () => {
   const result = applyDiff(state, handler, config, html, '# hello', '/file.md', null, {})
   assert.strictEqual(result, html)
 })
-
-console.log('\napplyDiff - single file mode')
 
 test('returns original HTML when baseline content is empty', () => {
   const state = makeState({})
@@ -167,8 +142,6 @@ test('finds baseline via case-insensitive path matching', () => {
   assert.ok(result.includes('<ins') || result.includes('<del'), 'should detect changes via case-insensitive lookup')
 })
 
-console.log('\napplyDiff - multi-file mode')
-
 test('concatenates baseline files for multi-file diff', () => {
   const state = makeState({
     '/a.md': 'alpha',
@@ -191,8 +164,6 @@ test('skips files not in baseline for multi-file mode', () => {
   // Should still produce output (baseline only has /a.md content)
   assert.ok(result.includes('<body>'))
 })
-
-console.log('\napplyDiff - mermaid placeholders')
 
 test('unchanged mermaid block is restored without diff markers', () => {
   const mermaidCode = 'graph TD\n  A-->B'
@@ -245,8 +216,6 @@ test('removed mermaid block shows as deleted', () => {
   assert.ok(result.includes('diff-del-block') || result.includes('Deleted figure'), 'should mark removed mermaid as deleted')
 })
 
-console.log('\napplyDiff - image placeholders')
-
 test('unchanged image is restored without diff markers', () => {
   const imgTag = '<img src="photo.png" alt="test">'
   const state = makeState({ '/file.md': '![test](photo.png)' })
@@ -276,8 +245,6 @@ test('new image shows as inserted', () => {
   const result = applyDiff(state, handler, config, currentHtml, 'no image\n![new](new.png)', '/file.md', null, { baseDir: '/' })
   assert.ok(result.includes('diff-ins-block') || result.includes('New image'), 'should mark new image as inserted')
 })
-
-console.log('\napplyDiff - data-source-line stripping')
 
 test('strips data-source-line attributes before diffing', () => {
   const state = makeState({ '/file.md': 'hello world' })
@@ -310,8 +277,6 @@ test('strips ASN.1 per-line span wrappers before diffing', () => {
   assert.ok(!result.includes('<del'), 'should not show deletion from span wrappers')
 })
 
-console.log('\napplyDiff - CRLF normalization')
-
 test('normalizes CRLF in baseline content', () => {
   const state = makeState({ '/file.md': 'line one\r\nline two' })
   const handler = makeHandler()
@@ -323,8 +288,6 @@ test('normalizes CRLF in baseline content', () => {
   assert.ok(!result.includes('<del'), 'should not show deletion from line ending difference')
 })
 
-console.log('\napplyDiff - no <body> tag')
-
 test('returns original HTML when no <body> tag found', () => {
   const state = makeState({ '/file.md': 'baseline' })
   const handler = makeHandler()
@@ -333,8 +296,6 @@ test('returns original HTML when no <body> tag found', () => {
   const result = applyDiff(state, handler, config, html, 'current', '/file.md', null, { baseDir: '/' })
   assert.strictEqual(result, html)
 })
-
-console.log('\napplyDiff - JsonTable links')
 
 test('JsonTable link text inside inline code is not expanded in the baseline', () => {
   const fileDir = path.join(path.sep, 'dir')
@@ -358,8 +319,6 @@ test('JsonTable link text inside inline code is not expanded in the baseline', (
   assert.ok(!result.includes('<ins') && !result.includes('<del'), 'no tracked changes')
 })
 
-console.log('\napplyDiff - FILE markers and data-source-file injection')
-
 test('injects data-source-file from FILE comment markers', () => {
   const state = makeState({ '/a.md': 'alpha', '/b.md': 'beta' })
   const handler = {
@@ -371,8 +330,6 @@ test('injects data-source-file from FILE comment markers', () => {
   const result = applyDiff(state, handler, config, currentHtml, 'alpha\nbeta changed', null, ['/a.md', '/b.md'], { baseDir: '/', specRoot: '' })
   assert.ok(result.includes('data-source-file="/a.md"') || result.includes('data-source-file="/b.md"'), 'should inject data-source-file attributes')
 })
-
-console.log('\napplyDiff - front page and CR cover page in change tracking')
 
 test('baseline uses standard front page when no crCoverPageData', () => {
   const frontData = { SPEC_NUMBER: '38.101' }
@@ -469,6 +426,3 @@ test('no front page included when includeFrontPage is false', () => {
   applyDiff(state, handler, config, currentHtml, 'hello', '/file.md', null, { baseDir: '/', includeFrontPage: false })
   assert.ok(!baselineIncludedFront, 'should not include front page when includeFrontPage is false')
 })
-
-console.log(`\n${passed} passed, ${failed} failed`)
-process.exit(failed > 0 ? 1 : 0)

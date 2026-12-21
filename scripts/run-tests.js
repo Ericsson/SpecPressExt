@@ -3,8 +3,8 @@
  *
  *   1. Library unit tests (test/lib, incl. RAN4 TypeScript) and release-script
  *      tests (test/scripts) in one `node --import tsx --test` batch.
- *   2. Extension tests (test/vscode), each run as its own node process
- *      (they print "N passed, M failed" and exit with their own status).
+ *   2. Extension tests (test/vscode) in one `node --test` batch; they mock the vscode
+ *      module (test/vscode/support/vscode.js), each file in its own process.
  *   3. Library e2e tests, run individually (skipped with --quick).
  *
  * Usage: node scripts/run-tests.js [--quick]
@@ -82,13 +82,15 @@ const libResult = spawnSync(
 )
 if (libResult.status !== 0) failures.push('library unit tests')
 
-// 2. Extension tests, one process each
+// 2. Extension tests (test/vscode, node:test with the mocked vscode module of
+//    test/vscode/support/vscode.js): one batch; each file runs in its own process
 const extTests = findTests(extTestDir, ['.test.js'])
-for (const file of extTests) {
-  console.log(`\n── ${rel(file)} ──`)
-  const r = spawnSync(process.execPath, [file], { cwd: repoRoot, stdio: 'inherit' })
-  if (r.status !== 0) failures.push(rel(file))
-}
+console.log(`\nRunning ${extTests.length} extension test file(s)...\n`)
+const extResult = spawnSync(
+  `"${process.execPath}" --test --test-reporter=spec${concurrency ? ` --test-concurrency=${concurrency}` : ''} ${extTests.map(f => `"${f}"`).join(' ')}`,
+  { cwd: repoRoot, stdio: 'inherit', shell: true }
+)
+if (extResult.status !== 0) failures.push('extension tests')
 
 // 3. Library e2e tests, individually
 const e2eTests = quick ? [] : LIB_E2E_TESTS.filter(f => fs.existsSync(f))
@@ -100,7 +102,7 @@ for (const file of e2eTests) {
 
 console.log(`\n${'═'.repeat(50)}`)
 console.log(`Library unit tests: ${libResult.status === 0 ? 'passed' : 'FAILED'} (${libUnitTests.length} file(s))`)
-console.log(`Extension tests: ${extTests.length} file(s)`)
+console.log(`Extension tests: ${extResult.status === 0 ? 'passed' : 'FAILED'} (${extTests.length} file(s))`)
 console.log(quick ? 'Library e2e tests: skipped (--quick)' : `Library e2e tests: ${e2eTests.length} file(s)`)
 if (failures.length) {
   console.log(`\nFailed (${failures.length}):`)

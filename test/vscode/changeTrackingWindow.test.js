@@ -1,32 +1,13 @@
+const { test } = require('node:test')
+const { installVscodeMock } = require('./support/vscode')
 const assert = require('assert')
 const path = require('path')
 const fs = require('fs')
 const os = require('os')
-const Module = require('module')
 const { execFileSync } = require('child_process')
 
-let passed = 0
-let failed = 0
-
-function test(name, fn) {
-  try {
-    fn()
-    console.log(`  ✓ ${name}`)
-    passed++
-  } catch (e) {
-    console.log(`  ✗ ${name}`)
-    console.log(`    ${e.message}`)
-    failed++
-  }
-}
-
 // ── Mock vscode (required by parts of specpress) ──
-const origResolve = Module._resolveFilename
-Module._resolveFilename = function (request, ...args) {
-  if (request === 'vscode') return 'vscode'
-  return origResolve.call(this, request, ...args)
-}
-require.cache['vscode'] = { id: 'vscode', filename: 'vscode', loaded: true, exports: {} }
+installVscodeMock({})
 
 const { Md2Html, concatenateFiles, collectFiles, createLocalResolver, createCommitResolver } = require('../../lib')
 const { applyDiff } = require('../../src/vscode/diffRenderer')
@@ -114,8 +95,6 @@ function splitTopic(specRoot) {
   })
 }
 
-console.log('change tracking — live preview window')
-
 test('unchanged spec: no tracked changes in a middle window', () => {
   const r = liveDiff(BASE, () => {}, 1, 3)
   assert.deepStrictEqual([r.ins, r.del], [[], []])
@@ -188,6 +167,3 @@ test('changed JsonTable file: the baseline table comes from the baseline version
   const r = liveDiff(WITH_TABLE, (root) => writeFiles(root, { '05_Arch/assets/values.json': TABLE('new value') }), 1, 3)
   assert.deepStrictEqual([r.del, r.ins], [['old'], ['new']])
 })
-
-console.log(`\n${passed} passed, ${failed} failed`)
-process.exit(failed > 0 ? 1 : 0)

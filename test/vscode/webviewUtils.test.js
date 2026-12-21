@@ -1,28 +1,7 @@
 // Tests for src/vscode/webviewUtils.js (CSP of the webviews) and the escaping in webview HTML.
+const { test } = require('node:test')
+const { installVscodeMock } = require('./support/vscode')
 const assert = require('assert')
-const Module = require('module')
-
-let passed = 0
-let failed = 0
-// Tests (and section titles) run one after the other, also async ones
-let chain = Promise.resolve()
-function test(name, fn) {
-  chain = chain.then(() => run(name, fn))
-}
-function section(title) {
-  chain = chain.then(() => console.log(title))
-}
-async function run(name, fn) {
-  try {
-    await fn()
-    console.log(`  \u2713 ${name}`)
-    passed++
-  } catch (e) {
-    console.log(`  \u2717 ${name}`)
-    console.log(`    ${e.message}`)
-    failed++
-  }
-}
 
 // ── Mock vscode (only what the tested modules touch at load time) ──
 const vscodeMock = {
@@ -30,14 +9,10 @@ const vscodeMock = {
   MarkdownString: class { constructor(v) { this.value = v } },
   Hover: class { constructor(c) { this.contents = c } },
 }
-const origLoad = Module._load
-Module._load = function (request, parent, isMain) {
-  if (request === 'vscode') return vscodeMock
-  return origLoad.call(this, request, parent, isMain)
-}
+installVscodeMock(vscodeMock)
 const { NONCE, withCsp, buildCsp, escapeHtml } = require('../../src/vscode/webviewUtils')
 
-section('withCsp')
+// ── withCsp ──
 
 test('adds the CSP meta tag right after <head>', () => {
   const html = withCsp('<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body></body></html>', { cspSource: 'vscode-webview://x' })
@@ -74,7 +49,7 @@ test('the placeholder differs from a fixed string (random per session)', () => {
   assert.ok(/^sp-nonce-[0-9a-f]{24}$/.test(NONCE))
 })
 
-section('webview scripts and styles (src/vscode/webview/)')
+// ── webview scripts and styles (src/vscode/webview/) ──
 
 test('every webviewAsset() name used in src/ exists, and every file in webview/ is used', () => {
   const fs = require('fs')
@@ -104,7 +79,7 @@ test('the webview scripts are valid JavaScript; webviewAsset() reads them once',
   assert.throws(() => webviewAsset('no-such-file.js'))
 })
 
-section('escapeHtml')
+// ── escapeHtml ──
 
 test('escapes & < > " \'', () => {
   assert.strictEqual(escapeHtml(`<a href="x" title='y'>&</a>`), '&lt;a href=&quot;x&quot; title=&#39;y&#39;&gt;&amp;&lt;/a&gt;')
@@ -116,7 +91,7 @@ test('null and undefined give an empty string, numbers are converted', () => {
   assert.strictEqual(escapeHtml(3), '3')
 })
 
-section('comment detail view')
+// ── comment detail view ──
 
 {
   const { CommentDetailViewProvider } = require('../../src/vscode/commenting/commentDetailViewProvider')
@@ -147,7 +122,7 @@ section('comment detail view')
   })
 }
 
-section('comment hover')
+// ── comment hover ──
 
 {
   const { CommentHoverProvider } = require('../../src/vscode/commenting/commentHoverProvider')
@@ -165,8 +140,3 @@ section('comment hover')
     assert.ok(hover.contents.value.includes('Eve\\]\\(command:evil\\)'), 'author name escaped')
   })
 }
-
-chain.then(() => {
-  console.log(`\n${passed} passed, ${failed} failed`)
-  process.exit(failed ? 1 : 0)
-})

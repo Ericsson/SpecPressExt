@@ -1,20 +1,8 @@
 // Tests for src/vscode/previewView.js (preview in the secondary side bar) with a mocked vscode module.
+const { test } = require('node:test')
+const { installVscodeMock } = require('./support/vscode')
+const { createFakeDom, makeElement, scriptsOf } = require('./support/fakeDom')
 const assert = require('assert')
-const Module = require('module')
-
-let passed = 0
-let failed = 0
-async function test(name, fn) {
-  try {
-    await fn()
-    console.log(`  \u2713 ${name}`)
-    passed++
-  } catch (e) {
-    console.log(`  \u2717 ${name}`)
-    console.log(`    ${e.message}`)
-    failed++
-  }
-}
 
 // ── Mock vscode ──
 const executed = []
@@ -24,11 +12,7 @@ const vscodeMock = {
   workspace: { getConfiguration: () => ({ update: (...args) => configUpdates.push(args) }) },
   ConfigurationTarget: { Global: 1 },
 }
-const origLoad = Module._load
-Module._load = function (request, parent, isMain) {
-  if (request === 'vscode') return vscodeMock
-  return origLoad.call(this, request, parent, isMain)
-}
+installVscodeMock(vscodeMock)
 const { PreviewViewProvider, VIEW_ID } = require('../../src/vscode/previewView')
 
 function makeView() {
@@ -56,7 +40,6 @@ function makeProvider(configured = true) {
 }
 
 ;(async () => {
-  console.log('previewView')
 
   await test('view id matches package.json', () => {
     const pkg = require('../../package.json')
@@ -269,49 +252,15 @@ function makeProvider(configured = true) {
     assert.ok(!v.webview.html.includes('Release, Version, CR'))
   })
   await test('outline and options area (⋯) exclude each other; the heading label follows branch switches', () => {
-    const vm = require('vm')
     const p = new PreviewViewProvider({ isConfigured: () => true, onEnable() {}, getHeaderState: () => ({}) })
     const v = makeView()
     p.resolveWebviewView(v)
     const panel = p.open()
     panel.webview.html = '<!DOCTYPE html><html><head></head><body><p>x</p></body></html>'
-    const script = [...v.webview.html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]).join('\n')
-
-    // Minimal fake DOM: every element exists, records classes and click handlers
-    const els = new Map()
-    const make = (id) => {
-      const classes = new Set()
-      const handlers = {}
-      const el = {
-        id, style: { setProperty() {}, removeProperty() {} }, dataset: {}, textContent: '', innerHTML: '', title: '', value: '', checked: false, disabled: false,
-        offsetHeight: 30, offsetWidth: 300, scrollTop: 0, children: [],
-        classList: {
-          add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c),
-          toggle: (c, on) => { const want = on === undefined ? !classes.has(c) : !!on; if (want) classes.add(c); else classes.delete(c); return want },
-        },
-        addEventListener: (type, fn) => { (handlers[type] = handlers[type] || []).push(fn) },
-        click: () => (handlers.click || []).forEach(fn => fn({ preventDefault() {}, stopPropagation() {}, target: el })),
-        querySelector: () => make('q'), querySelectorAll: () => [], appendChild() {}, setAttribute() {}, getAttribute: () => null,
-        getBoundingClientRect: () => ({ top: 0, bottom: 30, left: 0, right: 300, width: 300, height: 30 }),
-        scrollIntoView() {}, focus() {}, blur() {}, closest: () => null, contains: () => false,
-      }
-      return el
-    }
-    const byId = (id) => { if (!els.has(id)) els.set(id, make(id)); return els.get(id) }
-    const posted = []
-    let saved = {}
-    const sandbox = {
-      acquireVsCodeApi: () => ({ postMessage: (m) => posted.push(m), getState: () => saved, setState: (s) => { saved = s } }),
-      document: { getElementById: byId, body: make('body'), querySelector: () => make('q'), querySelectorAll: () => [], createElement: () => make('c'), addEventListener() {}, documentElement: make('html') },
-      setTimeout: () => 0, clearTimeout() {}, requestAnimationFrame: () => 0, console,
-      getComputedStyle: () => ({ getPropertyValue: () => '', maxWidth: '750px', paddingLeft: '0px', paddingRight: '0px' }),
-    }
-    const listeners = []
-    const selLabel = make('sel')
-    sandbox.document.querySelectorAll = (sel) => sel.includes('sp-sec-sel') ? [selLabel] : []
-    sandbox.window = Object.assign(sandbox, { innerWidth: 1200, innerHeight: 800, scrollY: 0, addEventListener: (type, fn) => { if (type === 'message') listeners.push(fn) }, scrollTo() {} })
-    vm.runInNewContext(script, sandbox)
-
+    const selLabel = makeElement('sel')
+    const dom = createFakeDom({ querySelectorAll: (sel) => sel.includes('sp-sec-sel') ? [selLabel] : [] })
+    const { byId, posted } = dom
+    dom.run(scriptsOf(v.webview.html))
     const header = byId('sp-header')
     const outlineOpen = () => posted.filter(m => m.type === 'spOutlineOpen').pop()
     byId('sp-outline-btn').click()
@@ -324,13 +273,10 @@ function makeProvider(configured = true) {
     assert.ok(!header.classList.contains('sp-expanded'), 'opening the outline folds the options area')
 
     // Branch switched: the section data updates the label of the (folded) heading
-    const send = (data) => listeners.forEach(fn => fn({ data: { type: 'spRelData', data } }))
+    const send = (data) => dom.send({ type: 'spRelData', data })
     send({ hasGit: true, current: 'Rel-21', protected: [], crs: [] })
     assert.strictEqual(selLabel.textContent, 'selected: Rel-21')
     send({ hasGit: true, current: 'CR0007-x', protected: [], crs: [] })
     assert.strictEqual(selLabel.textContent, "selected: CR 'CR0007-x'")
   })
-
-  console.log(`\n${passed} passed, ${failed} failed`)
-  process.exit(failed ? 1 : 0)
 })()

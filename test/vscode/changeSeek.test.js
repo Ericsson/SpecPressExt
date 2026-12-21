@@ -1,33 +1,16 @@
 // Tests for src/vscode/changeSeek.js: the next file with tracked changes outside the live
 // preview window, on a temporary git repository, with a mocked vscode module.
+const { test, after } = require('node:test')
+const { installVscodeMock } = require('./support/vscode')
 const assert = require('assert')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const { execFileSync } = require('child_process')
-const Module = require('module')
-
-let passed = 0
-let failed = 0
-function test(name, fn) {
-  try {
-    fn()
-    console.log(`  \u2713 ${name}`)
-    passed++
-  } catch (e) {
-    console.log(`  \u2717 ${name}`)
-    console.log(`    ${e.message}`)
-    failed++
-  }
-}
 
 const openDocs = []
 const vscodeMock = { workspace: { get textDocuments() { return openDocs } } }
-const origLoad = Module._load
-Module._load = function (request, parent, isMain) {
-  if (request === 'vscode') return vscodeMock
-  return origLoad.call(this, request, parent, isMain)
-}
+installVscodeMock(vscodeMock)
 const { nextChangedFileIndex } = require('../../src/vscode/changeSeek')
 const { collectFiles } = require('../../lib')
 
@@ -46,8 +29,6 @@ write('02_F.md', '# x File 2\n\nText 2 changed.\n')
 const files = collectFiles([spec])
 const state = { changeTrackingCommit: base, changeTrackingRepoRoot: tmp, contextFiles: files, contextStartIdx: 3, contextEndIdx: 4 }
 const name = (i) => path.basename(files[i])
-
-console.log('changeSeek')
 test('next/previous file with changes outside the window', () => {
   assert.strictEqual(name(nextChangedFileIndex(state, spec, 1)), '06_F.md')
   assert.strictEqual(name(nextChangedFileIndex(state, spec, -1)), '02_F.md')
@@ -69,6 +50,4 @@ test('without change tracking: null (move the window as before)', () => {
   assert.strictEqual(nextChangedFileIndex(Object.assign({}, state, { changeTrackingCommit: null }), spec, 1), null)
 })
 
-fs.rmSync(tmp, { recursive: true, force: true })
-console.log(`\n${passed} passed, ${failed} failed`)
-process.exit(failed ? 1 : 0)
+after(() => { fs.rmSync(tmp, { recursive: true, force: true }) })

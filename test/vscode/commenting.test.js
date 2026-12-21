@@ -1,24 +1,9 @@
+const { test } = require('node:test')
+const { installVscodeMock } = require('./support/vscode')
 const assert = require('assert')
 const path = require('path')
 const fs = require('fs')
 const os = require('os')
-const Module = require('module')
-
-let passed = 0
-let failed = 0
-
-async function test(name, fn) {
-  try {
-    await fn()
-    console.log(`  ✓ ${name}`)
-    passed++
-  } catch (e) {
-    console.log(`  ✗ ${name}`)
-    console.log(`    ${e.message}`)
-    if (e.stack) console.log(`    ${e.stack.split('\n')[1]}`)
-    failed++
-  }
-}
 
 // ── Mock vscode module ────────────────────────────────────────
 
@@ -59,12 +44,7 @@ const vscodeMock = {
   }
 }
 
-const origResolve = Module._resolveFilename
-Module._resolveFilename = function (request, ...args) {
-  if (request === 'vscode') return 'vscode'
-  return origResolve.call(this, request, ...args)
-}
-require.cache['vscode'] = { id: 'vscode', filename: 'vscode', loaded: true, exports: vscodeMock }
+installVscodeMock(vscodeMock)
 
 const { CommentManager } = require('../../src/vscode/commenting/commentManager')
 const { ConfigLoader } = require('../../src/vscode/configLoader')
@@ -91,7 +71,6 @@ function cleanupDir(dir) {
 // ── CommentManager tests ──────────────────────────────────────
 
 async function run() {
-  console.log('CommentManager - Basic Operations')
 
   await test('generates unique comment IDs with author prefix', async () => {
     resetMocks()
@@ -357,10 +336,6 @@ async function run() {
     }
   })
 
-  // ── Cache tests ───────────────────────────────────────────────
-
-  console.log('\nCommentManager - Cache Performance')
-
   await test('caches getAllComments results', async () => {
     const tmpDir = createTempDir()
     const specRoot = path.join(tmpDir, 'spec')
@@ -551,10 +526,6 @@ async function run() {
     }
   })
 
-  // ── Nested replies tests ──────────────────────────────────────
-
-  console.log('\nCommentManager - Nested Replies')
-
   await test('creates nested reply chain', async () => {
     const tmpDir = createTempDir()
     const specRoot = path.join(tmpDir, 'spec')
@@ -586,10 +557,6 @@ async function run() {
       cleanupDir(tmpDir)
     }
   })
-
-  // ── Error handling tests ──────────────────────────────────────
-
-  console.log('\nCommentManager - Error Handling')
 
   await test('updateComment throws for non-existent comment', async () => {
     const tmpDir = createTempDir()
@@ -761,10 +728,6 @@ async function run() {
       cleanupDir(tmpDir)
     }
   })
-
-  // ── Status computation tests ──────────────────────────────────
-
-  console.log('\nCommentManager - Status Computation')
 
   await test('validateAndUpdateStatuses stamps _statusKey on all comments', async () => {
     const tmpDir = createTempDir()
@@ -969,10 +932,6 @@ async function run() {
       cleanupDir(tmpDir)
     }
   })
-
-  // ── Auto-update tests ─────────────────────────────────────────
-
-  console.log('\nCommentManager - Auto-Update on Save')
 
   await test('autoUpdateOnSave updates comment when moved within 10 lines', async () => {
     const tmpDir = createTempDir()
@@ -1466,9 +1425,6 @@ async function run() {
       cleanupDir(tmpDir)
     }
   })
-
-  console.log(`\n${passed} passed, ${failed} failed`)
-  process.exit(failed > 0 ? 1 : 0)
 }
 
 run()

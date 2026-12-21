@@ -1,21 +1,7 @@
+const { test } = require('node:test')
+const { installVscodeMock } = require('./support/vscode')
 const assert = require('assert')
 const path = require('path')
-const Module = require('module')
-
-let passed = 0
-let failed = 0
-
-async function test(name, fn) {
-  try {
-    await fn()
-    console.log(`  ✓ ${name}`)
-    passed++
-  } catch (e) {
-    console.log(`  ✗ ${name}`)
-    console.log(`    ${e.message}`)
-    failed++
-  }
-}
 
 // ── Mock vscode module ──────────────────────────────────────────
 
@@ -31,12 +17,7 @@ class CompletionItem {
 
 const vscodeMock = { Range, CompletionItem, CompletionItemKind: { Snippet: 27 } }
 
-const origResolve = Module._resolveFilename
-Module._resolveFilename = function (request, ...args) {
-  if (request === 'vscode') return 'vscode'
-  return origResolve.call(this, request, ...args)
-}
-require.cache['vscode'] = { id: 'vscode', filename: 'vscode', loaded: true, exports: vscodeMock }
+installVscodeMock(vscodeMock)
 
 const { HeadingCompletionProvider } = require('../../src/vscode/headingCompletionProvider')
 
@@ -66,7 +47,6 @@ function complete(text, line, enabled = true) {
 }
 
 async function run() {
-  console.log('HeadingCompletionProvider')
 
   await test('first heading of the file gets level and placeholder from the path', () => {
     const items = complete('#', 0)
@@ -114,9 +94,6 @@ async function run() {
     assert.strictEqual(complete('## x.x Overview\n\nThe ', 2), undefined)
     assert.strictEqual(complete('## x.x Overview\n\nFigures ', 2), undefined)
   })
-
-  console.log(`\n${passed} passed, ${failed} failed`)
-  process.exit(failed > 0 ? 1 : 0)
 }
 
 run()

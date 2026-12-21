@@ -1,23 +1,9 @@
+const { test } = require('node:test')
+const { installVscodeMock } = require('./support/vscode')
 const assert = require('assert')
 const path = require('path')
 const fs = require('fs')
 const os = require('os')
-const Module = require('module')
-
-let passed = 0
-let failed = 0
-
-function test(name, fn) {
-  try {
-    fn()
-    console.log(`  ✓ ${name}`)
-    passed++
-  } catch (e) {
-    console.log(`  ✗ ${name}`)
-    console.log(`    ${e.message}`)
-    failed++
-  }
-}
 
 // ── Mock vscode module ────────────────────────────────────────
 
@@ -43,12 +29,7 @@ const vscodeMock = {
 }
 
 // Intercept require('vscode')
-const origResolve = Module._resolveFilename
-Module._resolveFilename = function (request, ...args) {
-  if (request === 'vscode') return 'vscode'
-  return origResolve.call(this, request, ...args)
-}
-require.cache['vscode'] = { id: 'vscode', filename: 'vscode', loaded: true, exports: vscodeMock }
+installVscodeMock(vscodeMock)
 
 // Now require the modules under test
 const { StateManager } = require('../../src/vscode/stateManager')
@@ -59,10 +40,6 @@ function resetMocks() {
   mockWsRoot = ''
   mockWarnings = []
 }
-
-// ── StateManager tests ────────────────────────────────────────
-
-console.log('StateManager')
 
 test('initial state has null panel and handler', () => {
   const s = new StateManager()
@@ -121,10 +98,6 @@ test('onPanelDisposed resets panel, autoPreview, listeners, and multi-file state
   assert.strictEqual(s.multiFileContent, null)
   assert.strictEqual(disposed, 1)
 })
-
-// ── ConfigLoader tests ────────────────────────────────────────
-
-console.log('\nConfigLoader')
 
 test('wsRoot returns empty string when no workspace folders', () => {
   resetMocks()
@@ -324,6 +297,3 @@ test('getTdocPattern returns configured pattern', () => {
   const c = new ConfigLoader()
   assert.strictEqual(c.getTdocPattern(), '^6GSM-[0-9]{6}$')
 })
-
-console.log(`\n${passed} passed, ${failed} failed`)
-process.exit(failed > 0 ? 1 : 0)

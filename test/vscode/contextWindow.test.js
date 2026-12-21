@@ -1,25 +1,10 @@
 // Tests for src/vscode/contextWindow.js (content-sized context window of the live preview).
+const { test } = require('node:test')
 const assert = require('assert')
 const { initialWindow, slideWindow, MIN_SIDE_FILES, MAX_SIDE_FILES, SIDE_BYTES, MAX_WINDOW_BYTES } = require('../../src/vscode/contextWindow')
 
-let passed = 0
-let failed = 0
-function test(name, fn) {
-  try {
-    fn()
-    console.log(`  \u2713 ${name}`)
-    passed++
-  } catch (e) {
-    console.log(`  \u2717 ${name}`)
-    console.log(`    ${e.message}`)
-    failed++
-  }
-}
-
 const files = (n) => Array.from({ length: n }, (_, i) => `f${i}`)
 const sizes = (fn) => (f) => fn(parseInt(f.slice(1)))
-
-console.log('contextWindow')
 
 test('normal-sized files: the minimum number of neighbours on each side', () => {
   const w = initialWindow(files(50), 20, sizes(() => SIDE_BYTES))
@@ -57,6 +42,3 @@ test('sliding down mirrors sliding up; null at the end', () => {
   assert.strictEqual(slideWindow(files(10), 2, 9, 'down', sizeOf), null)
   assert.strictEqual(slideWindow(files(10), 0, 5, 'up', sizeOf), null)
 })
-
-console.log(`\n${passed} passed, ${failed} failed`)
-process.exit(failed ? 1 : 0)

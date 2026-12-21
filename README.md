@@ -442,7 +442,7 @@ Local test runs yield to other work: the test runner (`scripts/run-tests.js`) lo
 The tests are organized as follows:
 
 - `test/lib/` — library tests: conversion (markdown-to-HTML, markdown-to-DOCX, section numbering, ASN.1, etc.), RAN4 band combinations, and end-to-end export tests (skipped by `npm run test:quick`).
-- `test/vscode/` — extension tests with a mocked `vscode` module (ConfigLoader, StateManager, preview view, export form, outline, JsonTable editor, commenting, Band Combinations, webview security, etc.).
+- `test/vscode/` — extension tests with a mocked `vscode` module (ConfigLoader, StateManager, preview view, export form, outline, JsonTable editor, commenting, Band Combinations, webview security, etc.). They use `node:test` like the library tests and run in one batch, each file in its own process. Shared support in `test/vscode/support/`: `vscode.js` (`createVscodeMock()` with the parts of the API the extension uses and recorded messages/commands, `installVscodeMock()` to make `require('vscode')` return a mock), `gitRepo.js` (`makeTempRepo()` for temporary git repositories) and `fakeDom.js` (`createFakeDom()` to run the webview scripts of `src/vscode/webview/` in node, with clicks and messages).
 - `test/scripts/` — tests of the release script helpers.
 
 ### 1.6.4 Architecture principles

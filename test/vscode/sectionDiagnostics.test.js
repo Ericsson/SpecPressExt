@@ -1,23 +1,9 @@
+const { test } = require('node:test')
+const { installVscodeMock } = require('./support/vscode')
 const assert = require('assert')
 const path = require('path')
 const fs = require('fs')
 const os = require('os')
-const Module = require('module')
-
-let passed = 0
-let failed = 0
-
-async function test(name, fn) {
-  try {
-    await fn()
-    console.log(`  ✓ ${name}`)
-    passed++
-  } catch (e) {
-    console.log(`  ✗ ${name}`)
-    console.log(`    ${e.message}`)
-    failed++
-  }
-}
 
 // ── Mock vscode module ──────────────────────────────────────────
 
@@ -64,12 +50,7 @@ const vscodeMock = {
   }
 }
 
-const origResolve = Module._resolveFilename
-Module._resolveFilename = function (request, ...args) {
-  if (request === 'vscode') return 'vscode'
-  return origResolve.call(this, request, ...args)
-}
-require.cache['vscode'] = { id: 'vscode', filename: 'vscode', loaded: true, exports: vscodeMock }
+installVscodeMock(vscodeMock)
 
 const { SectionDiagnostics } = require('../../src/vscode/sectionDiagnostics')
 
@@ -98,7 +79,6 @@ function makeDoc(fsPath, text) {
 }
 
 async function run() {
-  console.log('SectionDiagnostics')
 
   const apiFile = writeSpec('05_Arch/03_Interfaces/01_API.md', '')   // derives 5.3.1
 
@@ -182,8 +162,6 @@ async function run() {
   })
 
   fs.rmSync(tmp, { recursive: true, force: true })
-  console.log(`\n${passed} passed, ${failed} failed`)
-  process.exit(failed > 0 ? 1 : 0)
 }
 
 run()
