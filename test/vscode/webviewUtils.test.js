@@ -74,6 +74,36 @@ test('the placeholder differs from a fixed string (random per session)', () => {
   assert.ok(/^sp-nonce-[0-9a-f]{24}$/.test(NONCE))
 })
 
+section('webview scripts and styles (src/vscode/webview/)')
+
+test('every webviewAsset() name used in src/ exists, and every file in webview/ is used', () => {
+  const fs = require('fs')
+  const path = require('path')
+  const srcDir = path.join(__dirname, '../../src')
+  const assetDir = path.join(srcDir, 'vscode/webview')
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)])
+  const used = new Set()
+  for (const f of walk(srcDir).filter(f => f.endsWith('.js') && !f.startsWith(assetDir))) {
+    for (const m of fs.readFileSync(f, 'utf8').matchAll(/webviewAsset\('([^']+)'\)/g)) used.add(m[1])
+  }
+  const files = walk(assetDir).map(f => path.relative(assetDir, f).replace(/\\/g, '/'))
+  assert.deepStrictEqual([...used].filter(n => !files.includes(n)), [], 'referenced but missing')
+  assert.deepStrictEqual(files.filter(n => !used.has(n)), [], 'files that no generator uses')
+  assert.ok(used.size >= 20, `assets: ${used.size}`)
+})
+
+test('the webview scripts are valid JavaScript; webviewAsset() reads them once', () => {
+  const fs = require('fs')
+  const path = require('path')
+  const vm = require('vm')
+  const { webviewAsset } = require('../../src/vscode/webviewUtils')
+  const assetDir = path.join(__dirname, '../../src/vscode/webview')
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)])
+  for (const f of walk(assetDir).filter(f => f.endsWith('.js'))) new vm.Script(fs.readFileSync(f, 'utf8'), { filename: f })
+  assert.strictEqual(webviewAsset('comments/filter.js'), webviewAsset('comments/filter.js'))
+  assert.throws(() => webviewAsset('no-such-file.js'))
+})
+
 section('escapeHtml')
 
 test('escapes & < > " \'', () => {

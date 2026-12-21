@@ -1,5 +1,6 @@
 /**
- * Helpers shared by the extension's webviews: Content-Security-Policy and HTML escaping.
+ * Helpers shared by the extension's webviews: Content-Security-Policy, HTML escaping, and the
+ * scripts and styles of the webviews (files in src/vscode/webview/).
  *
  * Every webview HTML document gets a CSP that allows only the extension's own scripts.
  * The generators write their script elements as `<script nonce="${NONCE}">`; withCsp()
@@ -8,6 +9,8 @@
  * cannot carry it, and scripts or inline event handlers in such content do not run.
  */
 const crypto = require('crypto')
+const fs = require('fs')
+const path = require('path')
 const { escapeHtml } = require('../../lib')
 
 /** Placeholder for the nonce of the extension's own <script> elements */
@@ -46,4 +49,19 @@ function withCsp(html, webview, opts = {}) {
   return /<head[^>]*>/i.test(out) ? out.replace(/<head[^>]*>/i, m => m + meta) : meta + out
 }
 
-module.exports = { NONCE, buildCsp, withCsp, escapeHtml }
+/** Folder of the webview scripts and styles (see webviewAsset) */
+const WEBVIEW_DIR = path.join(__dirname, 'webview')
+const assets = new Map()
+
+/**
+ * A script or style of a webview, from src/vscode/webview/ (read once). The generators put
+ * it into the page inside their nonce'd <script> / <style> elements.
+ * @param {string} name - Path below src/vscode/webview/, e.g. 'comments/detail.js'.
+ * @returns {string}
+ */
+function webviewAsset(name) {
+  if (!assets.has(name)) assets.set(name, fs.readFileSync(path.join(WEBVIEW_DIR, name), 'utf8'))
+  return assets.get(name)
+}
+
+module.exports = { NONCE, buildCsp, withCsp, escapeHtml, webviewAsset }

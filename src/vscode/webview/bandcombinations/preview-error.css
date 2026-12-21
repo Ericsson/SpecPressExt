@@ -1,0 +1,8 @@
+/* Band combination preview error page. Put into the page by bcPreviewManager.js buildErrorHtml() (webviewAsset, see webviewUtils.js). */
+
+    body {
+      font-family: var(--vscode-font-family);
+      color: var(--vscode-errorForeground);
+      padding: 20px;
+    }
+  

@@ -8,10 +8,29 @@
  *   3. Library e2e tests, run individually (skipped with --quick).
  *
  * Usage: node scripts/run-tests.js [--quick]
+ *
+ * Local runs yield to other work: the runner lowers its process priority ("below normal"
+ * on Windows, nice 10 elsewhere; all test processes, browsers and Word/LibreOffice started
+ * by tests inherit it) and runs half of the CPU cores' worth of test files in parallel.
+ * In CI (CI environment variable set) both stay at their defaults. Overrides:
+ *   SPECPRESS_TEST_PRIORITY=normal|low      process priority
+ *   SPECPRESS_TEST_CONCURRENCY=<n>          test files in parallel (library batch)
  */
 const { execSync, spawnSync } = require('child_process')
 const fs = require('fs')
+const os = require('os')
 const path = require('path')
+
+const inCI = !!process.env.CI
+const cores = typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length
+
+// Lower priority for local runs; child processes inherit it
+const priority = process.env.SPECPRESS_TEST_PRIORITY || (inCI ? 'normal' : 'low')
+if (priority === 'low') {
+  try { os.setPriority(0, os.constants.priority.PRIORITY_BELOW_NORMAL) } catch (e) { /* not permitted: keep the priority */ }
+}
+// Test files in parallel: node's default (cores - 1) in CI, half the cores locally
+const concurrency = parseInt(process.env.SPECPRESS_TEST_CONCURRENCY, 10) || (inCI ? 0 : Math.max(1, Math.floor(cores / 2)))
 
 // Ensure UTF-8 output on Windows
 if (process.platform === 'win32') {
@@ -55,9 +74,10 @@ const libUnitTests = [
   ...findTests(libTestDir, ['.test.js', '.test.ts']).filter(f => !LIB_E2E_SET.has(f)),
   ...findTests(path.join(testDir, 'scripts'), ['.test.js']),
 ]
-console.log(`Running ${libUnitTests.length} library/script test file(s)...\n`)
+console.log(`Running ${libUnitTests.length} library/script test file(s)...`)
+console.log(`(priority: ${priority === 'low' ? 'below normal' : 'normal'}, test files in parallel: ${concurrency || `default (${Math.max(1, cores - 1)})`})\n`)
 const libResult = spawnSync(
-  `"${process.execPath}" --import tsx --test --test-reporter=spec ${libUnitTests.map(f => `"${f}"`).join(' ')}`,
+  `"${process.execPath}" --import tsx --test --test-reporter=spec${concurrency ? ` --test-concurrency=${concurrency}` : ''} ${libUnitTests.map(f => `"${f}"`).join(' ')}`,
   { cwd: repoRoot, stdio: 'inherit', shell: true }
 )
 if (libResult.status !== 0) failures.push('library unit tests')

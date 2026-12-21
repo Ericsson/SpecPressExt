@@ -1,0 +1,130 @@
+/* Comment detail view. Put into the page by commentDetailViewProvider.js getCommentHtml() (webviewAsset, see webviewUtils.js). */
+
+    body {
+      font-family: var(--vscode-font-family);
+      font-size: var(--vscode-font-size);
+      color: var(--vscode-foreground);
+      padding: 12px;
+      line-height: 1.5;
+    }
+    .location {
+      font-size: 0.85em;
+      margin-bottom: 16px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--vscode-panel-border);
+      color: var(--vscode-descriptionForeground);
+    }
+    .location-buttons {
+      display: flex;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .comment-block {
+      margin-bottom: 16px;
+      border-left: 3px solid #FFA500;
+      padding-left: 12px;
+    }
+    .comment-block.resolved {
+      border-left-color: #2dcd32;
+    }
+    .comment-block.reply {
+      border-left-color: var(--vscode-foreground);
+    }
+    .comment-header {
+      font-size: 0.85em;
+      color: var(--vscode-foreground);
+      margin-bottom: 8px;
+      font-weight: 500;
+    }
+    .comment-header .status-icon {
+      font-weight: bold;
+    }
+    .comment-content {
+      background-color: var(--vscode-textBlockQuote-background);
+      padding: 10px;
+      margin: 8px 0;
+      font-size: 0.9em;
+      cursor: pointer;
+    }
+    .comment-content:hover {
+      background-color: var(--vscode-list-hoverBackground);
+      outline: 1px solid var(--vscode-focusBorder);
+    }
+    .comment-content.editing {
+      cursor: default;
+      background-color: var(--vscode-input-background);
+      padding: 0;
+    }
+    .comment-content.editing:hover {
+      background-color: var(--vscode-input-background);
+      outline: none;
+    }
+    .edit-textarea {
+      width: 100%;
+      min-height: 100px;
+      padding: 10px;
+      font-family: var(--vscode-font-family);
+      font-size: 0.9em;
+      background-color: var(--vscode-input-background);
+      color: var(--vscode-input-foreground);
+      border: 1px solid var(--vscode-input-border);
+      resize: vertical;
+    }
+    .edit-textarea:focus {
+      outline: 1px solid var(--vscode-focusBorder);
+    }
+    .edit-buttons {
+      display: flex;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .edit-toolbar {
+      display: flex;
+      gap: 2px;
+      margin-bottom: 4px;
+    }
+    .edit-toolbar .toolbar-btn {
+      padding: 2px 6px;
+      font-size: 11px;
+      cursor: pointer;
+      color: var(--vscode-button-foreground);
+      background: var(--vscode-button-secondaryBackground, #333);
+      border: 1px solid var(--vscode-panel-border, #444);
+      border-radius: 2px;
+      font-weight: bold;
+    }
+    .edit-toolbar .toolbar-btn:hover {
+      background: var(--vscode-button-secondaryHoverBackground, #444);
+    }
+    .comment-content p:first-child { margin-top: 0; }
+    .comment-content p:last-child { margin-bottom: 0; }
+    .buttons {
+      display: flex;
+      gap: 6px;
+      margin-top: 8px;
+      flex-wrap: wrap;
+    }
+    button {
+      background-color: var(--vscode-button-secondaryBackground);
+      color: var(--vscode-button-secondaryForeground);
+      border: none;
+      padding: 4px 10px;
+      cursor: pointer;
+      font-size: 0.8em;
+    }
+    button:hover {
+      background-color: var(--vscode-button-secondaryHoverBackground);
+    }
+    button.primary {
+      background-color: var(--vscode-button-background);
+      color: var(--vscode-button-foreground);
+    }
+    button.primary:hover {
+      background-color: var(--vscode-button-hoverBackground);
+    }
+    code {
+      background-color: var(--vscode-textCodeBlock-background);
+      padding: 2px 4px;
+      font-size: 0.85em;
+    }
+  

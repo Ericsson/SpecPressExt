@@ -1,0 +1,95 @@
+/* Band combination validation view. Put into the page by bcValidationViewProvider.js getHtmlContent() (webviewAsset, see webviewUtils.js). */
+
+    body {
+      padding: 10px 10px 5px 10px;
+      font-family: var(--vscode-font-family);
+      font-size: var(--vscode-font-size);
+      color: var(--vscode-foreground);
+      margin: 0;
+    }
+
+    button {
+      width: 100%;
+      padding: 8px;
+      margin: 5px 0;
+      background: var(--vscode-button-background);
+      color: var(--vscode-button-foreground);
+      border: none;
+      cursor: pointer;
+      font-size: 13px;
+      text-align: left;
+    }
+
+    button:hover {
+      background: var(--vscode-button-hoverBackground);
+    }
+
+    .section {
+      margin: 10px 0;
+    }
+
+    .section:first-child {
+      margin-top: 0;
+    }
+
+    .section-title {
+      font-weight: bold;
+      margin-bottom: 8px;
+      font-size: 11px;
+      text-transform: uppercase;
+      opacity: 0.8;
+    }
+
+    select {
+      width: 100%;
+      padding: 4px;
+      margin: 3px 0;
+      background: var(--vscode-dropdown-background);
+      color: var(--vscode-dropdown-foreground);
+      border: 1px solid var(--vscode-dropdown-border);
+    }
+
+    label {
+      display: flex;
+      align-items: center;
+      margin: 5px 0;
+      cursor: pointer;
+      font-size: 12px;
+    }
+
+    input[type="checkbox"] {
+      margin-right: 6px;
+    }
+
+    .log-list {
+      margin-top: 10px;
+    }
+
+    .log-item {
+      padding: 6px 8px;
+      margin: 3px 0;
+      background: var(--vscode-list-hoverBackground);
+      cursor: pointer;
+      font-size: 11px;
+      border-radius: 2px;
+    }
+
+    .log-item:hover {
+      background: var(--vscode-list-activeSelectionBackground);
+      color: var(--vscode-list-activeSelectionForeground);
+    }
+
+    .no-logs {
+      padding: 8px;
+      font-size: 11px;
+      opacity: 0.6;
+      font-style: italic;
+    }
+
+    .refresh-btn {
+      font-size: 11px;
+      padding: 4px 8px;
+      width: auto;
+      float: right;
+    }
+  

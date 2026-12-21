@@ -12,18 +12,11 @@
  * `onDidDispose` and `dispose()` (closes the preview and shows the start page).
  */
 const vscode = require('vscode')
-const fs = require('fs')
-const path = require('path')
-const { NONCE, withCsp } = require('./webviewUtils')
+// Scripts and styles of the webview: files in src/vscode/webview/ (webviewAsset)
+const { NONCE, withCsp, webviewAsset } = require('./webviewUtils')
 
 const VIEW_ID = 'specpressPreview'
 
-/**
- * Scripts and styles of the preview webview (src/vscode/webview/), read once. They are put
- * into the page inside the nonce'd <script> / <style> elements (see the CSP in webviewUtils.js).
- */
-const WEBVIEW_DIR = path.join(__dirname, 'webview')
-const webviewAsset = (name) => fs.readFileSync(path.join(WEBVIEW_DIR, name), 'utf8')
 
 /** Commands the header buttons may run */
 const HEADER_COMMANDS = new Set([

@@ -1,0 +1,45 @@
+/* Band combination preview of several entries. Put into the page by bcPreviewManager.js wrapInSimpleHtml() (webviewAsset, see webviewUtils.js). */
+
+    body {
+      font-family: var(--vscode-font-family);
+      font-size: var(--vscode-font-size);
+      color: var(--vscode-foreground);
+      background: var(--vscode-editor-background);
+      padding: 20px;
+    }
+    h1 {
+      border-bottom: 1px solid var(--vscode-panel-border);
+      padding-bottom: 10px;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      margin: 20px 0;
+    }
+    th, td {
+      border: 1px solid var(--vscode-panel-border);
+      padding: 8px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: var(--vscode-editor-inactiveSelectionBackground);
+      font-weight: bold;
+      position: sticky;
+      top: 0;
+    }
+    sup {
+      font-size: 0.7em;
+      color: var(--vscode-textLink-foreground);
+      cursor: help;
+      text-decoration: none;
+    }
+    a.bc-ref-link {
+      color: var(--vscode-textLink-foreground);
+      text-decoration: none;
+      cursor: pointer;
+    }
+    a.bc-ref-link:hover {
+      text-decoration: underline;
+    }
+  

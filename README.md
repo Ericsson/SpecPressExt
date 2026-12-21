@@ -437,6 +437,8 @@ For faster testing during development, use the quick mode which skips slow tests
 npm run test:quick
 ```
 
+Local test runs yield to other work: the test runner (`scripts/run-tests.js`) lowers the priority of itself and of every process it starts (tests, headless browsers, Word/LibreOffice) to "below normal" (nice 10 on Linux/macOS), and runs half of the CPU cores' worth of library test files in parallel. In CI (environment variable `CI` set) both keep their defaults. `SPECPRESS_TEST_PRIORITY=normal` and `SPECPRESS_TEST_CONCURRENCY=<n>` override this.
+
 The tests are organized as follows:
 
 - `test/lib/` — library tests: conversion (markdown-to-HTML, markdown-to-DOCX, section numbering, ASN.1, etc.), RAN4 band combinations, and end-to-end export tests (skipped by `npm run test:quick`).
@@ -460,7 +462,7 @@ Key patterns:
 - **Single preview** — one preview webview (the SpecPress Preview view in the secondary side bar); clean up on disposal.
 - **Lifecycle management** — tie listener disposal to panel disposal; push all disposables to `context.subscriptions`.
 - **Webview security** — every webview gets a Content-Security-Policy via `withCsp()` (`src/vscode/webviewUtils.js`); the extension's own scripts are written as `<script nonce="${NONCE}">`, no inline event handlers, and values inserted into HTML are escaped with `escapeHtml`.
-- **Webview scripts in files** — the scripts and styles of the preview webview are plain files in `src/vscode/webview/` (`header`, `outline`, `sections`, `export`, `releases`, `.js` and `.css`); `previewView.js` reads them once and puts them into the page inside the nonce'd `<script>` / `<style>` elements, as `previewManager.js` does with `scrollSync.js`. The parts share state through a few `window.__sp…` globals, listed in the header comment of each file.
+- **Webview scripts in files** — the scripts and styles of the webviews are plain files in `src/vscode/webview/`: the preview (`header`, `outline`, `sections`, `export`, `releases`), `comments/`, `bandcombinations/` and `jsonTable/`. The HTML generators insert them with `webviewAsset('comments/detail.js')` (`webviewUtils.js`, read once) inside their nonce'd `<script>` / `<style>` elements; `scrollSync.js` is inserted the same way by `previewManager.js`. Data reaches the scripts through messages or a few `window.__sp…` globals, listed in the header comment of each file. A test checks that every referenced file exists and every file is used.
 - **Git calls** — through the library's `git()` (async) and `gitSync()` (`lib/common/gitHelpers.js`): no shell, arguments as an array. Refs typed by the user are resolved with `describeCommit()` / `resolveCommit()`, which reject refs starting with `-`.
 
 ### 1.6.5 Coding style

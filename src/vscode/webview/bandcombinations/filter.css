@@ -1,0 +1,189 @@
+/* Band combination filter view. Put into the page by bcFilterViewProvider.js getHtmlContent() (webviewAsset, see webviewUtils.js). */
+
+    body {
+      padding: 10px;
+      font-family: var(--vscode-font-family);
+      font-size: var(--vscode-font-size);
+    }
+    .filter-group {
+      margin-bottom: 12px;
+    }
+    label {
+      display: block;
+      margin-bottom: 4px;
+      font-weight: 500;
+    }
+    input {
+      width: 100%;
+      padding: 4px 4px;
+      box-sizing: border-box;
+      background: var(--vscode-input-background);
+      color: var(--vscode-input-foreground);
+      border: 1px solid var(--vscode-input-border);
+    }
+    input:focus {
+      outline: 1px solid var(--vscode-focusBorder);
+      outline-offset: -1px;
+    }
+    .toggle-group {
+      margin-bottom: 8px;
+    }
+    .toggle-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: 4px;
+    }
+    .toggle-btn {
+      flex: 0 0 auto;
+      padding: 4px 4px;
+      border: 1px solid var(--vscode-button-border);
+      cursor: pointer;
+      text-align: center;
+      border-radius: 3px;
+      font-size: 11px;
+      transition: all 0.2s;
+    }
+    .toggle-btn.active {
+      background: var(--vscode-button-background);
+      color: var(--vscode-button-foreground);
+      border-color: var(--vscode-button-background);
+    }
+    .toggle-btn.inactive {
+      background: var(--vscode-input-background);
+      color: var(--vscode-descriptionForeground);
+      opacity: 0.6;
+    }
+    .toggle-btn:hover {
+      opacity: 1;
+    }
+    .git-status-line {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .git-status-line label {
+      margin-bottom: 0;
+      min-width: auto;
+    }
+    .git-status-line .toggle-btn {
+      flex: 1; // 0 0 auto;
+    }
+    .band-input-container {
+      position: relative;
+    }
+    .band-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-bottom: 6px;
+      min-height: 0;
+    }
+    .band-chips:not(:empty) {
+      min-height: 24px;
+    }
+    .band-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 6px;
+      background: var(--vscode-badge-background);
+      color: var(--vscode-badge-foreground);
+      border-radius: 3px;
+      font-size: 11px;
+    }
+    .band-chip-remove {
+      cursor: pointer;
+      font-weight: bold;
+    }
+    .band-autocomplete {
+      position: absolute;
+      top: 100%;
+      left: 0;
+      right: 0;
+      max-height: 150px;
+      overflow-y: auto;
+      background: var(--vscode-dropdown-background);
+      border: 1px solid var(--vscode-dropdown-border);
+      z-index: 1000;
+      display: none;
+    }
+    .band-autocomplete.show {
+      display: block;
+    }
+    .band-option {
+      padding: 4px 8px;
+      cursor: pointer;
+    }
+    .band-option:hover,
+    .band-option.selected {
+      background: var(--vscode-list-hoverBackground);
+    }
+    .band-mode-toggle {
+      display: flex;
+      gap: 4px;
+      margin-top: 6px;
+    }
+    .band-mode-btn {
+      flex: 1;
+      padding: 4px 4px;
+      border: 1px solid var(--vscode-button-border);
+      cursor: pointer;
+      text-align: center;
+      border-radius: 3px;
+      font-size: 11px;
+      background: var(--vscode-input-background);
+      color: var(--vscode-descriptionForeground);
+    }
+    .band-mode-btn.active {
+      background: var(--vscode-button-background);
+      color: var(--vscode-button-foreground);
+    }
+    .inline-filter-row {
+      display: flex;
+      gap: 4px;
+      align-items: center;
+      margin-top: 6px;
+    }
+    .inline-filter-row .band-mode-btn {
+      flex: 0 0 auto;
+      padding: 4px 6px;
+    }
+    .inline-filter-row input[type="number"] {
+      width: 50px;
+      flex: 0 0 50px;
+      padding: 4px 6px;
+    }
+    .button-group {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    button {
+      flex: 1;
+      padding: 6px 12px;
+      background: var(--vscode-button-background);
+      color: var(--vscode-button-foreground);
+      border: none;
+      cursor: pointer;
+    }
+    button:hover {
+      background: var(--vscode-button-hoverBackground);
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    button.processing {
+      background: var(--vscode-editorWarning-foreground);
+      color: var(--vscode-editor-background);
+    }
+    button.secondary {
+      background: var(--vscode-button-secondaryBackground);
+      color: var(--vscode-button-secondaryForeground);
+    }
+    button.secondary:hover {
+      background: var(--vscode-button-secondaryHoverBackground);
+    }
+  

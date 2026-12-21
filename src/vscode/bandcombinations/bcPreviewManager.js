@@ -1,5 +1,5 @@
 const vscode = require('vscode')
-const { NONCE, withCsp } = require('../webviewUtils')
+const { NONCE, withCsp, webviewAsset } = require('../webviewUtils')
 const path = require('path')
 const fs = require('fs')
 
@@ -231,65 +231,12 @@ class BcPreviewManager {
 <html>
 <head>
   <meta charset="UTF-8">
-  <style>
-    body {
-      font-family: var(--vscode-font-family);
-      font-size: var(--vscode-font-size);
-      color: var(--vscode-foreground);
-      background: var(--vscode-editor-background);
-      padding: 20px;
-    }
-    h1 {
-      border-bottom: 1px solid var(--vscode-panel-border);
-      padding-bottom: 10px;
-    }
-    table {
-      border-collapse: collapse;
-      width: 100%;
-      margin: 20px 0;
-    }
-    th, td {
-      border: 1px solid var(--vscode-panel-border);
-      padding: 8px;
-      text-align: left;
-      vertical-align: top;
-    }
-    th {
-      background: var(--vscode-editor-inactiveSelectionBackground);
-      font-weight: bold;
-      position: sticky;
-      top: 0;
-    }
-    sup {
-      font-size: 0.7em;
-      color: var(--vscode-textLink-foreground);
-      cursor: help;
-      text-decoration: none;
-    }
-    a.bc-ref-link {
-      color: var(--vscode-textLink-foreground);
-      text-decoration: none;
-      cursor: pointer;
-    }
-    a.bc-ref-link:hover {
-      text-decoration: underline;
-    }
-  </style>
+  <style>${webviewAsset('bandcombinations/preview-simple.css')}</style>
 </head>
 <body>
   <h1>${this.escapeHtml(title)}</h1>
   ${tableHtml}
-  <script nonce="${NONCE}">
-    const vscode = acquireVsCodeApi();
-    document.addEventListener('click', (e) => {
-      if (e.target.classList.contains('bc-ref-link')) {
-        e.preventDefault();
-        const ref = e.target.getAttribute('data-ref');
-        const bcs = e.target.getAttribute('data-bcs');
-        vscode.postMessage({ command: 'openRef', ref, bcs });
-      }
-    });
-  </script>
+  <script nonce="${NONCE}">${webviewAsset('bandcombinations/preview-simple.js')}</script>
 </body>
 </html>`
   }
@@ -299,42 +246,7 @@ class BcPreviewManager {
 <html>
 <head>
   <meta charset="UTF-8">
-  <style>
-    body {
-      font-family: var(--vscode-font-family);
-      font-size: var(--vscode-font-size);
-      color: var(--vscode-foreground);
-      background: var(--vscode-editor-background);
-      padding: 20px;
-    }
-    h1 {
-      border-bottom: 1px solid var(--vscode-panel-border);
-      padding-bottom: 10px;
-    }
-    table {
-      border-collapse: collapse;
-      width: 100%;
-      margin: 20px 0;
-    }
-    th, td {
-      border: 1px solid var(--vscode-panel-border);
-      padding: 8px;
-      text-align: left;
-      vertical-align: top;
-    }
-    th {
-      background: var(--vscode-editor-inactiveSelectionBackground);
-      font-weight: bold;
-    }
-    .info {
-      margin: 10px 0;
-    }
-    .label {
-      font-weight: bold;
-      display: inline-block;
-      min-width: 120px;
-    }
-  </style>
+  <style>${webviewAsset('bandcombinations/preview.css')}</style>
 </head>
 <body>
   <h1>Band Combination: ${this.escapeHtml(bcId)}</h1>
@@ -355,31 +267,7 @@ class BcPreviewManager {
 <html>
 <head>
   <meta charset="UTF-8">
-  <style>
-    body {
-      font-family: var(--vscode-font-family);
-      font-size: var(--vscode-font-size);
-      color: var(--vscode-foreground);
-      background: var(--vscode-editor-background);
-      padding: 20px;
-    }
-    h1 {
-      border-bottom: 1px solid var(--vscode-panel-border);
-      padding-bottom: 10px;
-    }
-    .error {
-      background: var(--vscode-inputValidation-errorBackground);
-      color: var(--vscode-inputValidation-errorForeground);
-      border: 1px solid var(--vscode-inputValidation-errorBorder);
-      padding: 10px;
-      margin: 10px 0;
-    }
-    pre {
-      background: var(--vscode-textCodeBlock-background);
-      padding: 10px;
-      overflow-x: auto;
-    }
-  </style>
+  <style>${webviewAsset('bandcombinations/preview-fallback.css')}</style>
 </head>
 <body>
   <h1>Band Combination: ${this.escapeHtml(data.bcId || 'Unknown')}</h1>
@@ -398,13 +286,7 @@ class BcPreviewManager {
     return `<!DOCTYPE html>
 <html>
 <head>
-  <style>
-    body {
-      font-family: var(--vscode-font-family);
-      color: var(--vscode-errorForeground);
-      padding: 20px;
-    }
-  </style>
+  <style>${webviewAsset('bandcombinations/preview-error.css')}</style>
 </head>
 <body>
   <h2>Error loading Band Combination</h2>

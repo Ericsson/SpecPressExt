@@ -1,0 +1,26 @@
+/* Band combination preview without table renderer (raw JSON). Put into the page by bcPreviewManager.js buildFallbackHtml() (webviewAsset, see webviewUtils.js). */
+
+    body {
+      font-family: var(--vscode-font-family);
+      font-size: var(--vscode-font-size);
+      color: var(--vscode-foreground);
+      background: var(--vscode-editor-background);
+      padding: 20px;
+    }
+    h1 {
+      border-bottom: 1px solid var(--vscode-panel-border);
+      padding-bottom: 10px;
+    }
+    .error {
+      background: var(--vscode-inputValidation-errorBackground);
+      color: var(--vscode-inputValidation-errorForeground);
+      border: 1px solid var(--vscode-inputValidation-errorBorder);
+      padding: 10px;
+      margin: 10px 0;
+    }
+    pre {
+      background: var(--vscode-textCodeBlock-background);
+      padding: 10px;
+      overflow-x: auto;
+    }
+  

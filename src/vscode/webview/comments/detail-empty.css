@@ -1,0 +1,17 @@
+/* Comment detail view without a selected comment. Put into the page by commentDetailViewProvider.js getEmptyStateHtml() (webviewAsset, see webviewUtils.js). */
+
+    body {
+      font-family: var(--vscode-font-family);
+      color: var(--vscode-foreground);
+      padding: 20px;
+      text-align: center;
+    }
+    .empty-state {
+      margin-top: 50px;
+      color: var(--vscode-descriptionForeground);
+    }
+    .icon {
+      font-size: 48px;
+      margin-bottom: 20px;
+    }
+  

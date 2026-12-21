@@ -1,5 +1,5 @@
 const vscode = require('vscode')
-const { NONCE, withCsp } = require('../webviewUtils')
+const { NONCE, withCsp, webviewAsset } = require('../webviewUtils')
 const fs = require('fs')
 const path = require('path')
 const os = require('os')
@@ -226,100 +226,7 @@ class BcValidationViewProvider {
 <html>
 <head>
   <meta charset="UTF-8">
-  <style>
-    body {
-      padding: 10px 10px 5px 10px;
-      font-family: var(--vscode-font-family);
-      font-size: var(--vscode-font-size);
-      color: var(--vscode-foreground);
-      margin: 0;
-    }
-
-    button {
-      width: 100%;
-      padding: 8px;
-      margin: 5px 0;
-      background: var(--vscode-button-background);
-      color: var(--vscode-button-foreground);
-      border: none;
-      cursor: pointer;
-      font-size: 13px;
-      text-align: left;
-    }
-
-    button:hover {
-      background: var(--vscode-button-hoverBackground);
-    }
-
-    .section {
-      margin: 10px 0;
-    }
-
-    .section:first-child {
-      margin-top: 0;
-    }
-
-    .section-title {
-      font-weight: bold;
-      margin-bottom: 8px;
-      font-size: 11px;
-      text-transform: uppercase;
-      opacity: 0.8;
-    }
-
-    select {
-      width: 100%;
-      padding: 4px;
-      margin: 3px 0;
-      background: var(--vscode-dropdown-background);
-      color: var(--vscode-dropdown-foreground);
-      border: 1px solid var(--vscode-dropdown-border);
-    }
-
-    label {
-      display: flex;
-      align-items: center;
-      margin: 5px 0;
-      cursor: pointer;
-      font-size: 12px;
-    }
-
-    input[type="checkbox"] {
-      margin-right: 6px;
-    }
-
-    .log-list {
-      margin-top: 10px;
-    }
-
-    .log-item {
-      padding: 6px 8px;
-      margin: 3px 0;
-      background: var(--vscode-list-hoverBackground);
-      cursor: pointer;
-      font-size: 11px;
-      border-radius: 2px;
-    }
-
-    .log-item:hover {
-      background: var(--vscode-list-activeSelectionBackground);
-      color: var(--vscode-list-activeSelectionForeground);
-    }
-
-    .no-logs {
-      padding: 8px;
-      font-size: 11px;
-      opacity: 0.6;
-      font-style: italic;
-    }
-
-    .refresh-btn {
-      font-size: 11px;
-      padding: 4px 8px;
-      width: auto;
-      float: right;
-    }
-  </style>
+  <style>${webviewAsset('bandcombinations/validation.css')}</style>
 </head>
 <body>
   <div class="section">
@@ -355,55 +262,7 @@ class BcValidationViewProvider {
     </div>
   </div>
 
-  <script nonce="${NONCE}">
-    const vscode = acquireVsCodeApi();
-
-    // Notify extension that webview is ready
-    window.addEventListener('load', () => {
-      vscode.postMessage({ command: 'ready' });
-    });
-
-    document.getElementById('validateBtn').addEventListener('click', () => {
-      const scope = document.getElementById('scope').value;
-      const skipContent = !document.getElementById('contentValidation').checked;
-      const skipSchema = !document.getElementById('schemaValidation').checked;
-
-      vscode.postMessage({
-        command: 'validate',
-        scope: scope,
-        skipContent: skipContent,
-        skipSchema: skipSchema
-      });
-    });
-
-    document.getElementById('refreshBtn').addEventListener('click', () => {
-      vscode.postMessage({ command: 'refresh' });
-    });
-
-    window.addEventListener('message', event => {
-      const message = event.data;
-      if (message.command === 'updateLogs') {
-        const logList = document.getElementById('logList');
-
-        if (message.logs.length === 0) {
-          logList.innerHTML = '<div class="no-logs">No logs available</div>';
-        } else {
-          logList.innerHTML = message.logs.map(log =>
-            \`<div class="log-item" data-path="\${encodeURIComponent(log.path)}">\${log.label}</div>\`
-          ).join('');
-
-          document.querySelectorAll('.log-item').forEach(item => {
-            item.addEventListener('click', () => {
-              vscode.postMessage({
-                command: 'openLog',
-                logPath: decodeURIComponent(item.getAttribute('data-path'))
-              });
-            });
-          });
-        }
-      }
-    });
-  </script>
+  <script nonce="${NONCE}">${webviewAsset('bandcombinations/validation.js')}</script>
 </body>
 </html>`
   }
