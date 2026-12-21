@@ -25,7 +25,6 @@
     "pretest": "npm run build",
     "test": "node scripts/run-tests.js",
     "test:quick": "npm run build && node scripts/run-tests.js --quick",
-    "test:integration": "node test/integration/run.js",
     "vscode:prepublish": "npm run build",
     "prepackage": "node -e \"require('fs').mkdirSync('vsix',{recursive:true})\"",
     "package": "vsce package --no-rewrite-relative-links --allow-missing-repository --out vsix/",

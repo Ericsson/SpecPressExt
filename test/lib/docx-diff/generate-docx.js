@@ -44,9 +44,9 @@ async function generateDocx() {
 
   console.log('\nDOCX fixtures generated successfully!')
   console.log('\nTo test multi-version DOCX DIFF with these files:')
-  console.log('  node scripts/test-docx-diff.js <repoPath> <commit1> <commit2> <commit3> <commit4>')
+  console.log('  node lib/cli/export-docx-diff.js <specRoot> --output diff.docx --base <commit1> --revisions <commit2> <commit3> <commit4> --spec-root <specRoot>')
   console.log('\nOr manually test the VBScript:')
-  console.log('  cscript scripts/merge-multi-version.vbs output.docx test-v1.docx test-v2.docx "Author_v2" test-v3.docx "Author_v3" test-v4.docx "Author_v4"')
+  console.log('  cscript lib/scripts/merge-multi-version.vbs output.docx test-v1.docx test-v2.docx "Author_v2" test-v3.docx "Author_v3" test-v4.docx "Author_v4"')
 }
 
 generateDocx().catch(err => {

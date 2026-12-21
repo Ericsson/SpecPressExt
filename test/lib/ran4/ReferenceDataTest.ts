@@ -4,23 +4,20 @@
 // Loads and verifies all 38.101 JSON files and writes them to a temp directory.
 //
 // This is NOT a regular unit test.
-// Run manually before and after refactoring to verify output stability:
+// Run manually before and after refactoring the RAN4 library to verify output stability.
+// <dataDir> is the folder with the 38.101 data (ts-38.101-1/, ts-38.101-2/, ts-38.101-3/),
+// e.g. the specification repository of the band combinations:
 //
-//   npx tsx test/ReferenceDataTest.ts
-//   npx tsx test/ReferenceDataTest.ts <refDir>
+//   npx tsx test/lib/ran4/ReferenceDataTest.ts <dataDir>
+//   npx tsx test/lib/ran4/ReferenceDataTest.ts <dataDir> <refDir>
 //
-// First run:  generates reference data
-// Second run: pass the first run's output path as argument to compare.
+// First run:  generates reference data (an output folder in the temp directory)
+// Second run: pass the first run's output folder as <refDir> to compare.
 
 import { RAN4DataHandler } from "../../../lib/ran4/RAN4DataHandler.js";
 import { join, relative, resolve } from "node:path";
 import { mkdtempSync, readdirSync, statSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { fileURLToPath } from "node:url";
-import { dirname } from "node:path";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
 
 const TEMP_DIR_PREFIX = "ran4_reftest_";
 
@@ -111,7 +108,15 @@ function compare(aReferenceDir: string, aNewDir: string): boolean {
 }
 
 // Main
-const rootFolder = resolve(__dirname, "..", "..");
+if (process.argv.length < 3) {
+    console.log("Usage: npx tsx test/lib/ran4/ReferenceDataTest.ts <dataDir> [<refDir>]");
+    process.exit(1);
+}
+const rootFolder = resolve(process.argv[2]);
+if (!statSync(join(rootFolder, "ts-38.101-1"), { throwIfNoEntry: false })?.isDirectory()) {
+    console.log(`ERROR: No 38.101 data (ts-38.101-1/ ...) in ${rootFolder}`);
+    process.exit(1);
+}
 
 console.log("Loading and validating all data...");
 const db = new RAN4DataHandler();
@@ -122,8 +127,8 @@ console.log(`\nWriting output to: ${outputDir}`);
 writeAll(db, outputDir);
 
 // If a reference directory was passed as argument, compare against it:
-if (process.argv.length > 2) {
-    const referenceDir = process.argv[2];
+if (process.argv.length > 3) {
+    const referenceDir = process.argv[3];
     console.log(`\nComparing against reference: ${referenceDir}`);
     if (!statSync(referenceDir, { throwIfNoEntry: false })?.isDirectory()) {
         console.log(`ERROR: Reference directory does not exist: ${referenceDir}`);
@@ -138,5 +143,5 @@ if (process.argv.length > 2) {
     }
 } else {
     console.log("\nReference data generated. To compare after refactoring, run:");
-    console.log(`  npx tsx test/ReferenceDataTest.ts ${outputDir}`);
+    console.log(`  npx tsx test/lib/ran4/ReferenceDataTest.ts ${rootFolder} ${outputDir}`);
 }

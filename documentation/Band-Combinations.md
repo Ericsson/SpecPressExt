@@ -84,6 +84,17 @@ Example:
 node lib/cli/normalize-json-file.js ./data/38.101/CA_n1A-n78C.json
 ```
 
+### Reference Check Before and After Refactoring
+
+`test/lib/ran4/ReferenceDataTest.ts` is a manual check (not part of `npm test`): it loads and validates all 38.101 data (bands, CA and DC band combinations) and writes them out again. Run it once before a change of the RAN4 library to create reference output, and once after it to compare:
+
+```bash
+npx tsx test/lib/ran4/ReferenceDataTest.ts <dataDir>             # prints the folder of the reference output
+npx tsx test/lib/ran4/ReferenceDataTest.ts <dataDir> <refDir>    # compares against it: PASSED / FAILED
+```
+
+`<dataDir>` is the folder with `ts-38.101-1/`, `ts-38.101-2/` and `ts-38.101-3/` (e.g. the specification repository of the band combinations). The comparison lists missing, extra and changed files.
+
 ## Programmatic Usage
 
 The library is compiled to ES modules in `dist/lib/ran4/` (`npm run build`). From an ES module in the repository root:
