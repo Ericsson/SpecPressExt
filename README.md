@@ -27,11 +27,18 @@ The extension is a thin VS Code integration layer on top of the [SpecPress libra
 
 ## 1.2 Installation
 
-Ensure that VS-Code or VS-Codium is installed. Download the latest `.vsix` file from the [GitHub Releases](https://github.com/Ericsson/SpecPressExt/releases) page.
+Ensure that VS-Code or VS-Codium is installed.
 
-Install the VSIX file:
+**VS-Codium (recommended): install from the Open VSX registry.** VS-Codium uses [Open VSX](https://open-vsx.org/extension/ericsson/specpressext) as its extension marketplace, where every release of SpecPress is published. Install and update it like any other extension:
 
-Follow the instructions at [Install from a VSIX](https://code.visualstudio.com/docs/configure/extensions/extension-marketplace#_install-from-a-vsix). Alternatively, use the command line as follows:
+- In the **Extensions** view (`Ctrl+Shift+X`), search for "SpecPress" and click *Install*. VS-Codium then updates the extension automatically.
+- Or on the command line:
+
+  ```bash
+  codium --install-extension ericsson.specpressext
+  ```
+
+**VS-Code, or without access to Open VSX: install the VSIX file.** Download the latest `.vsix` file from the [GitHub Releases](https://github.com/Ericsson/SpecPressExt/releases) page and follow the instructions at [Install from a VSIX](https://code.visualstudio.com/docs/configure/extensions/extension-marketplace#_install-from-a-vsix). Alternatively, use the command line as follows:
 
 - **VS-Code**: Run:
 
@@ -44,6 +51,8 @@ Follow the instructions at [Install from a VSIX](https://code.visualstudio.com/d
   ```bash
   codium --install-extension specpressext-x.y.z.vsix
   ```
+
+An extension installed from a VSIX file is not updated automatically; install the VSIX of a newer release the same way.
 
 ### 1.2.1 Building from Source
 
