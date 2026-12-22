@@ -249,6 +249,10 @@
       {
         "command": "specpress.showDebugLog",
         "title": "SpecPress: Show Debug Log"
+      },
+      {
+        "command": "specpress.initWorkspace",
+        "title": "SpecPress: Initialize New Specification Workspace"
       }
     ],
     "menus": {
@@ -357,6 +361,11 @@
         }
       ],
       "explorer/context": [
+        {
+          "command": "specpress.initWorkspace",
+          "when": "specpress.workspaceEmpty",
+          "group": "specpress@0"
+        },
         {
           "command": "specpress.previewMultiple",
           "group": "specpress@1"

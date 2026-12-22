@@ -21,7 +21,8 @@ const { logger } = require('../logger')
  * @param {import('../stateManager').StateManager} o.state
  * @param {string} o.extensionDir
  * @returns {{previewView: PreviewViewProvider, previewMgr: PreviewManager, exportForm: ExportForm,
- *   releaseForm: ReleaseForm, openExportForm: (uri?: vscode.Uri, allUris?: vscode.Uri[], format?: string) => Promise<void>}}
+ *   releaseForm: ReleaseForm, openExportForm: (uri?: vscode.Uri, allUris?: vscode.Uri[], format?: string) => Promise<void>,
+ *   refreshAfterInit: () => Promise<void>}}
  */
 function setupPreviewSideBar({ context, config, state, extensionDir }) {
   /** @type {PreviewManager} */
@@ -124,6 +125,31 @@ function setupPreviewSideBar({ context, config, state, extensionDir }) {
 
   watchGitRefs({ context, exportForm, releaseForm })
 
+  // Spec root set or removed: the start page switches between "Enable preview" and
+  // "Initialize new specification"
+  const refreshStartPage = () => {
+    config.invalidate()
+    state.handler = null
+    if (!previewView.panel) previewView.showStartPage()
+    if (config.resolveSpecRoots().length) {
+      exportForm._candidates = null
+      exportForm.sendData(true).catch(e => logger.log('export form: ' + e.message))
+    }
+  }
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(e => {
+    if (e.affectsConfiguration('specpress.specificationRootPath')) refreshStartPage()
+  }))
+  // After "Initialize New Specification Workspace": VS Code reads the new
+  // .vscode/settings.json with a delay, so wait (up to 5 s) until the spec root is known
+  const refreshAfterInit = async () => {
+    for (let i = 0; i < 20; i++) {
+      config.invalidate()
+      if (config.resolveSpecRoots().length) break
+      await new Promise(r => setTimeout(r, 250))
+    }
+    refreshStartPage()
+  }
+
   const openExportForm = async (uri, allUris, format) => {
     if (!config.resolveSpecRoots().length) {
       vscode.window.showWarningMessage(NOT_CONFIGURED_MSG)
@@ -140,7 +166,7 @@ function setupPreviewSideBar({ context, config, state, extensionDir }) {
     }
   }
 
-  return { previewView, previewMgr, exportForm, releaseForm, openExportForm }
+  return { previewView, previewMgr, exportForm, releaseForm, openExportForm, refreshAfterInit }
 }
 
 /**

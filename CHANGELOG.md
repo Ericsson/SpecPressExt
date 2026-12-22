@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **New specification workspace** - "SpecPress: Initialize New Specification Workspace" (Command Palette; Explorer context menu while the workspace is empty) populates an empty workspace folder (a `.git` folder is allowed) after a confirmation: specification root `specification` with `00 preface/02 Contents.md` (table of contents placeholder), `03 Foreword.md`, `04 References.md`, `01 Introduction.md`, `assets/specFrontPage.json` and `history/`; the folders `comments`, `cached` and `export`; `.vscode/settings.json` with the SpecPress settings; `README.md`, `.gitignore` and `.gitattributes`. In a non-empty folder the command stops with an error; existing files are never overwritten. Afterwards, `specFrontPage.json` is opened in the editor and a dialog asks to fill in the front page information. Without a configured `specpress.specificationRootPath`, the SpecPress Preview side bar now offers the button *Initialize new specification* (instead of the hint to set the setting); after the initialization it switches to *Enable preview* without a reload.
+
 ## [0.9.2] - 2026-12-21
 
 ### Fixed

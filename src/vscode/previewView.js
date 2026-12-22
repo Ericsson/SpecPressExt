@@ -185,6 +185,7 @@ class PreviewViewProvider {
     }
     if (message.type === 'spClosePreview') { this._closePanel(); return }
     if (message.type === 'spEnablePreview') { this.hooks.onEnable(); return }
+    if (message.type === 'spInitWorkspace') { vscode.commands.executeCommand('specpress.initWorkspace'); return }
     if (message.type === 'spLive') { (this.hooks.onLive || this.hooks.onEnable)(); return }
     if (message.type === 'spOutlineOpen') {
       this.outlineOpen = !!message.open
@@ -214,7 +215,8 @@ class PreviewViewProvider {
       ? `${text ? `<p>${escapeHtml(text)}</p>` : ''}
          <button id="enable" title="The preview shows the specification file opened in the editor, with change tracking and scroll sync.">Enable preview</button>`
       : `<p>This workspace has no SpecPress specification root.</p>
-         <p>Set <code>specpress.specificationRootPath</code> in the workspace settings to use the preview.</p>`
+         <button id="init" title="Runs &quot;SpecPress: Initialize New Specification Workspace&quot;.">Initialize new specification</button>
+         <p>Creates the folders, starter files and SpecPress settings (<code>.vscode/settings.json</code>) of a new specification in this workspace folder. Only possible in an empty folder; you are asked to confirm first.</p>`
     this.view.webview.options = { enableScripts: true, localResourceRoots: [] }
     const exportData = JSON.stringify(this._exportData || null).replace(/</g, '\\u003c')
     const exportPart = configured ? `<div class="sp-start-export">${sectionsHtml(this._selected())}</div>` : ''
@@ -232,6 +234,8 @@ class PreviewViewProvider {
       const vscode = window.__spVscode || (window.__spVscode = acquireVsCodeApi());
       const b = document.getElementById('enable');
       if (b) b.addEventListener('click', () => vscode.postMessage({ type: 'spEnablePreview' }));
+      const i = document.getElementById('init');
+      if (i) i.addEventListener('click', () => vscode.postMessage({ type: 'spInitWorkspace' }));
       window.__spExportInitial = ${exportData};
       window.__spExportStandalone = true;
     </script>${configured ? `<script nonce="${NONCE}">${SECTIONS_SCRIPT}\n${EXPORT_SCRIPT}\n${RELEASE_SCRIPT}</script>` : ''}</body></html>`, this.view.webview)

@@ -8,6 +8,8 @@
  * - languageFeatures.js: section numbers, cross references, link check, JsonTable editor,
  *   band combination pane;
  * - workspaceSetup.js: debug logging and the listeners of the workspace.
+ *
+ * The command that initializes a new specification workspace is in src/vscode/initWorkspace.js.
  */
 const path = require('path')
 const { ConfigLoader } = require('./vscode/configLoader')
@@ -17,6 +19,7 @@ const { registerPreviewCommands } = require('./vscode/activation/previewCommands
 const { setupComments } = require('./vscode/activation/commentSetup')
 const { registerLanguageFeatures } = require('./vscode/activation/languageFeatures')
 const { setupLogging, registerWorkspaceListeners, stopCleanupTimers } = require('./vscode/activation/workspaceSetup')
+const { registerInitWorkspace } = require('./vscode/initWorkspace')
 
 const config = new ConfigLoader()
 const state = new StateManager()
@@ -30,8 +33,9 @@ function activate(context) {
   const extensionDir = path.join(__dirname, '..')
   const base = { context, config, state, extensionDir }
 
-  const { previewMgr, exportForm, openExportForm } = setupPreviewSideBar(base)
+  const { previewMgr, exportForm, openExportForm, refreshAfterInit } = setupPreviewSideBar(base)
   setupLogging(base)
+  registerInitWorkspace({ ...base, onCreated: refreshAfterInit })
   setupComments(base)
   const { sectionDecorationProvider, sectionDiagnostics } = registerLanguageFeatures(base)
   registerPreviewCommands({ ...base, previewMgr, exportForm, openExportForm })

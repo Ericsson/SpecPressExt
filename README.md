@@ -90,6 +90,8 @@ To try SpecPress with an example specification:
 
 This example repository already includes the necessary SpecPress configuration (in `.vscode/settings.json`). For details on configuration options see [1.4 Configuration](#14-configuration). For the full set of features see [1.5 Usage](#15-usage).
 
+To start a **new specification repository**, open an empty folder (e.g. a freshly cloned, empty repository) in VS Code and run "**SpecPress: Initialize New Specification Workspace**" from the Command Palette (or the Explorer context menu, or *Initialize new specification* in the SpecPress Preview side bar). After a confirmation, SpecPress creates the specification root `specification` with `00 preface` (Contents, Foreword, References), `01 Introduction.md`, `assets/specFrontPage.json` (front page data to be edited) and `history`, the folders `comments`, `cached` and `export`, `.vscode/settings.json` with the SpecPress settings, a `README.md`, `.gitignore` and `.gitattributes`. The command refuses to run in a folder that contains anything other than `.git`. When done, it opens `specFrontPage.json` in the editor and asks to fill in the front page information.
+
 ## 1.4 Configuration
 
 The VSC extension requires a few configuration parameters. It is recommended to configure those in the `settings.json` inside the workspace in which you develop your specification. This ensures that all users use the same settings and that individual users don't need to configure the settings themselves.
@@ -390,6 +392,7 @@ Enabling or disabling change tracking manually while a diff is shown overrides i
 | SpecPress: Add Comment, SpecPress: Validate Comment Positions, SpecPress: Refresh Comments | Editor context menu, Comments view | Commenting (1.5.14) |
 | SpecPress: Normalize Band Combination, Refresh Band Combinations, Configure Band Combination Folder | Explorer context menu, Band Combinations view | Band combinations (1.5.12) |
 | SpecPress: Show Debug Log | Command Palette | Path of the debug log (`specpress.enableDebugLogging`) |
+| SpecPress: Initialize New Specification Workspace | Command Palette, Explorer context menu (empty workspace only), preview side bar without spec root | Populates an empty workspace with the folders, files and settings of a new specification (1.3) |
 
 ## 1.6 Development and Testing
 

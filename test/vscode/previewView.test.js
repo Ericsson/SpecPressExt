@@ -49,7 +49,7 @@ function makeProvider(configured = true) {
     assert.ok(pkg.contributes.viewsContainers.secondarySidebar.some(c => c.id === 'specpress-preview'))
   })
 
-  await test('start page offers "Enable preview" when configured, otherwise explains the setting', () => {
+  await test('start page offers "Enable preview" when configured, otherwise "Initialize new specification"', () => {
     const p = makeProvider(true)
     const v = makeView()
     p.resolveWebviewView(v)
@@ -58,11 +58,16 @@ function makeProvider(configured = true) {
     assert.ok(!/<p>The preview shows/.test(v.webview.html), 'no explanation text on the page')
     v._msg({ type: 'spEnablePreview' })
     assert.strictEqual(enabled, 1)
+    assert.ok(!v.webview.html.includes('id="init"'))
     const p2 = makeProvider(false)
     const v2 = makeView()
     p2.resolveWebviewView(v2)
-    assert.ok(v2.webview.html.includes('specpress.specificationRootPath'))
+    assert.ok(v2.webview.html.includes('no SpecPress specification root'))
+    assert.ok(v2.webview.html.includes('<button id="init"'))
     assert.ok(!v2.webview.html.includes('id="enable"'))
+    executed.length = 0
+    v2._msg({ type: 'spInitWorkspace' })
+    assert.deepStrictEqual(executed, [['specpress.initWorkspace']])
   })
 
   await test('open() returns null before the view exists, an adapter afterwards', () => {
