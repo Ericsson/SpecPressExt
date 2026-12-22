@@ -1,5 +1,5 @@
 const path = require('path')
-const { concatenateFiles, diffHtml, selectBaselineWindow } = require('../../lib')
+const { concatenateFiles, diffHtml, selectBaselineWindow, frontPageFieldsOf } = require('../../lib')
 
 /** Normalised map key for a file path (separators and case). */
 const normalizePath = (p) => path.normalize(p).replace(/\\/g, '/').toLowerCase()
@@ -87,8 +87,10 @@ function applyDiff(state, handler, config, currentHtml, content, filePath, files
   const crCoverPageData = renderOpts.crCoverPageData || null
   let baselineFrontPageData = frontPageData
   if (frontPageData && !crCoverPageData) {
+    // The baseline's own front page data, with the derived RELEASE, VERSION and DATE of the
+    // shown version (they are no part of the file; no change is shown for them)
     const baselineFront = buildBaselineFrontPage(resolver, config)
-    if (baselineFront !== null) baselineFrontPageData = baselineFront
+    if (baselineFront !== null) baselineFrontPageData = Object.assign(baselineFront, frontPageFieldsOf(frontPageData))
   }
 
   // -- Step 4: Call specpress diffHtml --

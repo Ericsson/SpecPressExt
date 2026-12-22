@@ -10,6 +10,7 @@ const { SectionDecorationProvider } = require('../sectionDecorationProvider')
 const { SectionSymbolProvider } = require('../sectionSymbolProvider')
 const { SectionHoverProvider } = require('../sectionHoverProvider')
 const { SectionDiagnostics } = require('../sectionDiagnostics')
+const { CurlyQuoteCheck } = require('../curlyQuotes')
 const { ReferenceHoverProvider, LiveLinkCheck } = require('../referenceTools')
 const { HeadingCompletionProvider, TRIGGER_CHARACTERS: HeadingCompletionTriggers } = require('../headingCompletionProvider')
 
@@ -66,6 +67,10 @@ function registerLanguageFeatures({ context, config, state }) {
   // Section numbering problems as diagnostics (Problems panel) with quick fixes
   const sectionDiagnostics = new SectionDiagnostics(config)
   sectionDiagnostics.register(context)
+
+  // Curly quotation marks: warnings, quick fixes and source.fixAll.specpress (e.g. on save)
+  const curlyQuoteCheck = new CurlyQuoteCheck(config)
+  curlyQuoteCheck.register(context)
 
   // Heading and figure/table caption auto-completion with x-placeholders and numbers
   context.subscriptions.push(

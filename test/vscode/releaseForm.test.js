@@ -10,19 +10,29 @@ const { execFileSync } = require('child_process')
 
 const dialogs = []          // [message, options, buttons]
 let answers = []            // queued answers of showWarningMessage
+let infoAnswers = []        // queued answers of showInformationMessage
+let inputs = []             // queued answers of showInputBox (else its value)
+const opened = []           // documents shown in the editor
 const vscodeMock = {
   ProgressLocation: { Notification: 15 },
+  Uri: { file: (p) => ({ fsPath: p }) },
   window: {
     showWarningMessage: async (m, o, ...b) => { dialogs.push([m, o, b]); return answers.shift() },
-    showInformationMessage: async () => {},
+    showInformationMessage: async (m, o, ...b) => { dialogs.push(['INFO ' + m, o, b]); return infoAnswers.shift() },
     showErrorMessage: async (m) => { dialogs.push(['ERROR ' + m]) },
-    showInputBox: async (o) => o.value,
+    showInputBox: async (o) => {
+      if (!inputs.length) return o.value
+      const v = inputs.shift()
+      if (v !== undefined && o.validateInput && o.validateInput(v)) throw new Error(`input "${v}" rejected: ${o.validateInput(v)}`)
+      return v
+    },
+    showTextDocument: async (uri) => { opened.push(uri.fsPath) },
     withProgress: async (o, fn) => fn({ report() {} }),
   },
 }
 installVscodeMock(vscodeMock)
 const { listBranches, targetOf, workingCopyChanges } = require('../../src/vscode/gitBranches')
-const { ReleaseForm } = require('../../src/vscode/releaseForm')
+const { ReleaseForm, crBranchName, newCRData, missingCRFields } = require('../../src/vscode/releaseForm')
 
 // ── Repositories ──
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-release-'))
@@ -232,6 +242,85 @@ function makeForm(repo) {
     crJson({ Release: 20, CR: 9 })
     r = await checkCRVersion(c, spec)
     assert.strictEqual(r.merged, null)
+
+    // "Release" against the branch the CR branch was created from
+    g(c, 'checkout', '-q', '-b', 'Rel-21', 'Rel-20'); write(c, 'spec/01 Intro.md', '# x Intro 21\n'); g(c, 'add', '-A'); commit(c, 'v 21.0.0'); g(c, 'tag', '-a', '21.0.0', '-m', 'v')
+    g(c, 'checkout', '-q', '-b', 'CR0011-from21', 'Rel-21')
+    crJson({ Release: 20, CR: 11 })
+    r = await checkCRVersion(c, spec)
+    assert.ok(r.problems.some(p => /created from Rel-21, but spec\/history\/CRxxxx\.json says "Release": 20\. Correct "Release", or create the CR branch from Rel-20/.test(p)), r.problems.join(' | '))
+    crJson({ Release: 21, CR: 11 })
+    r = await checkCRVersion(c, spec)
+    assert.deepStrictEqual(r.problems, [], 'matches')
+    crJson({ Release: 22, CR: 11 })
+    r = await checkCRVersion(c, spec)
+    assert.ok(!r.problems.some(p => /created from/.test(p)), 'no branch Rel-22 yet: a CR for Rel-22 starts from Rel-21')
+  })
+
+  await test('CR branch name CR####_COMPANY_TITLE; CR meta data of a new CR', () => {
+    assert.strictEqual(crBranchName(42, ' Some  Company Inc. ', 'Correction of the handover (HO) procedure!'),
+      'CR0042_Some-Company-Inc_Correction_of_the_handover_HO_procedure')
+    assert.strictEqual(crBranchName('7', 'Ericsson', 'A'.repeat(80)), 'CR0007_Ericsson_' + 'A'.repeat(60))
+    assert.deepStrictEqual(newCRData({ number: 42, company: 'Ericsson', title: 'Fix', release: 'Rel-20' }),
+      { CR: 42, Title: 'Fix', 'Source to WG': ['Ericsson'], Release: 20 }, 'no "Specification": taken from the front page data')
+    assert.deepStrictEqual(missingCRFields(newCRData({ number: 1, company: 'X', title: 'Y', release: 'Rel-20' })),
+      ['Source to TSG', 'Work item code', 'Category', 'Reason for change', 'Summary of change', 'Consequences if not approved', 'TDoc Number'])
+  })
+
+  await test('create a new CR branch: confirm, clean working copy, number/company/title, branch from the latest release, CRxxxx.json', async () => {
+    // Somebody publishes a newer version of Rel-20 that the local Rel-20 does not have yet
+    g(b, 'checkout', '-q', 'Rel-20'); write(b, 'spec/01 Intro.md', '# x Intro 20.2\n'); g(b, 'add', '-A'); commit(b, 'Rel-20 v3'); g(b, 'push', '-q', 'origin', 'Rel-20')
+    write(a, 'spec/01 Intro.md', '# x Intro uncommitted\n')
+    dialogs.length = 0; opened.length = 0
+    // Answers: start, the notice that the changes are stashed, the final confirmation
+    infoAnswers = ['Create CR', undefined, 'Create branch']
+    answers = ['Stash']
+    inputs = ['42', 'Ericsson', 'Fix of the handover']
+    const posted = []
+    const form = new ReleaseForm({ context, repoRoot: () => a, specRoot: () => path.join(a, 'spec'), post: (m) => posted.push(m) })
+    await form.createCR('Rel-20')
+    const name = 'CR0042_Ericsson_Fix_of_the_handover'
+    assert.ok(/INFO Create a new CR for "Rel-20"\?/.test(dialogs[0][0]), dialogs[0][0])
+    assert.ok(/switch to a new CR branch of Rel-20 after these changes/.test(dialogs[1][1].detail), 'the dialog of the branch switch')
+    assert.ok(dialogs.some(d => d[0] === `INFO Create the CR branch "${name}"?`), dialogs.map(d => d[0]).join(' | '))
+    assert.strictEqual(g(a, 'symbolic-ref', '--short', 'HEAD'), name)
+    assert.strictEqual(g(a, 'log', '-1', '--format=%s'), 'Rel-20 v3', 'starts from the latest published version of Rel-20')
+    assert.throws(() => g(a, 'rev-parse', '--abbrev-ref', '@{u}'), 'no upstream: a push does not go to Rel-20')
+    const file = path.join(a, 'spec', 'history', 'CRxxxx.json')
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')),
+      { CR: 42, Title: 'Fix of the handover', 'Source to WG': ['Ericsson'], Release: 20 })
+    assert.deepStrictEqual(opened, [file])
+    const last = dialogs[dialogs.length - 1]
+    assert.ok(/created\. Please complete the CR cover page before writing the actual CR/.test(last[0]), last[0])
+    assert.ok(/Still to be filled in: Source to TSG, Work item code, Category/.test(last[1].detail), last[1].detail)
+  })
+
+  await test('create a new CR branch: an existing name is reported (offer to switch); cancel creates nothing', async () => {
+    fs.rmSync(path.join(a, 'spec', 'history', 'CRxxxx.json'))
+    g(a, 'checkout', '-q', 'main')
+    dialogs.length = 0
+    infoAnswers = ['Create CR']
+    inputs = ['42', 'Ericsson', 'Fix of the handover']
+    const { form } = makeForm(a)
+    await form.createCR('Rel-20')
+    assert.ok(dialogs.some(d => /ERROR SpecPress: The branch "CR0042_Ericsson_Fix_of_the_handover" already exists in your local repository/.test(d[0])))
+    assert.strictEqual(g(a, 'symbolic-ref', '--short', 'HEAD'), 'main')
+    infoAnswers = [undefined]
+    inputs = []
+    await form.createCR('Rel-21')
+    assert.strictEqual(g(a, 'symbolic-ref', '--short', 'HEAD'), 'main')
+    assert.ok(!fs.existsSync(path.join(a, 'spec', 'history', 'CRxxxx.json')))
+  })
+
+  await test('create a new CR branch: only from a release branch, not from main', async () => {
+    dialogs.length = 0
+    infoAnswers = []
+    inputs = []
+    const { form } = makeForm(a)
+    await form.createCR('main')
+    assert.ok(dialogs.some(d => /ERROR SpecPress: "main" is not a release branch/.test(d[0])), dialogs.map(d => d[0]).join(' | '))
+    assert.ok(!dialogs.some(d => /^INFO Create a new CR/.test(d[0])), 'no confirmation asked')
+    assert.strictEqual(g(a, 'symbolic-ref', '--short', 'HEAD'), 'main')
   })
 
   fs.rmSync(tmp, { recursive: true, force: true })

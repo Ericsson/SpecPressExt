@@ -82,6 +82,25 @@ describe('computeClausesAffected', () => {
     assert.strictEqual(JSON.parse(fs.readFileSync(crFile, 'utf8')).Date, '2020-01-01')
   })
 
+  test('cr-fields CLI writes "Specification" from SPEC_NUMBER of --front-page-data; without a number only a warning', () => {
+    const crFile = path.join(spec, 'history', 'CR0003.json')
+    fs.writeFileSync(crFile, '{\n  "CR": 3,\n  "Release": 1\n}\n')
+    const front = path.join(spec, 'assets', 'specFrontPage.json')
+    fs.mkdirSync(path.dirname(front), { recursive: true })
+    fs.writeFileSync(front, JSON.stringify({ SPEC_NUMBER: 'TS 38.101-1', TITLE: 'T' }))
+    const cli = path.join(__dirname, '../../../lib/cli/cr-fields.js')
+    const out = execFileSync(process.execPath, [cli, '--spec-root', spec, '--cr', crFile, '--front-page-data', front, '--write'], { encoding: 'utf8' })
+    assert.ok(/Specification: 38\.101-1 \(front page data\)/.test(out), out)
+    assert.strictEqual(JSON.parse(fs.readFileSync(crFile, 'utf8')).Specification, '38.101-1')
+
+    fs.writeFileSync(crFile, '{\n  "CR": 3,\n  "Release": 1\n}\n')
+    fs.writeFileSync(front, JSON.stringify({ SPEC_NUMBER: 'TS xx.xxx' }))
+    execFileSync(process.execPath, [cli, '--spec-root', spec, '--cr', crFile, '--front-page-data', front, '--write'], { stdio: 'pipe' })
+    const written = JSON.parse(fs.readFileSync(crFile, 'utf8'))
+    assert.strictEqual(written.Specification, undefined)
+    assert.strictEqual(written['Current version'], '1.2.0', 'the other fields are still written')
+  })
+
   test('cr-fields CLI fails for an unknown ref', () => {
     const cli = path.join(__dirname, '../../../lib/cli/cr-fields.js')
     assert.throws(() => execFileSync(process.execPath, [cli, '--spec-root', spec, '--release', '1', '--base', 'no-such-ref'], { stdio: 'pipe' }))

@@ -10,10 +10,15 @@
  *   of an earlier release branch, else of main.
  * - "Date" (only if the file has none): the date of the last commit of the CR's version (the
  *   exported revision, else HEAD).
+ * - "Specification": the number in SPEC_NUMBER of the front page data (specpress.frontPageData)
+ *   of the CR's version (the exported revision, else the working copy).
  *
  * Results for the working copy are cached until a specification file is saved (previews).
  */
-const { git, computeClausesAffectedAsync, withClausesAffected, deriveCurrentVersionAsync, withCurrentVersion, withDate } = require('../../lib')
+const vscode = require('vscode')
+const fs = require('fs')
+const path = require('path')
+const { git, computeClausesAffectedAsync, withClausesAffected, deriveCurrentVersionAsync, withCurrentVersion, withDate, specificationOf, withSpecification } = require('../../lib')
 const { listBranches, branchForRelease, versionOfTag, MAIN_RE } = require('./gitBranches')
 const { logger } = require('./logger')
 
@@ -97,15 +102,48 @@ async function commitDate(repoRoot, revision = null) {
   }
 }
 
-/** CR meta data with the derived fields applied (values that could not be derived stay as in the file). */
-function applyDerived(crData, derived) {
-  if (!derived) return crData
-  return withDate(withCurrentVersion(withClausesAffected(crData, derived.clauses), derived.currentVersion), derived.date)
+/** Absolute path of the front page data file (specpress.frontPageData), or null. */
+function frontPageFile() {
+  try {
+    const cfg = vscode.workspace.getConfiguration('specpress')
+    const file = cfg.get('frontPageData', '') || cfg.get('coverPageData', '')
+    const folders = vscode.workspace.workspaceFolders
+    if (!file) return null
+    if (path.isAbsolute(file)) return file
+    return folders && folders.length ? path.join(folders[0].uri.fsPath, file) : null
+  } catch (e) {
+    return null
+  }
 }
 
 /**
- * CR meta data with the derived "Clauses affected", "Current version" and "Date" (for rendering
- * the cover page).
+ * "Specification" of the CR: the number in SPEC_NUMBER of the front page data of the CR's
+ * version (revision: that commit, falling back to the working copy; null: the working copy).
+ * @returns {Promise<string|null>}
+ */
+async function specification(repoRoot, revision = null) {
+  const file = frontPageFile()
+  if (!file) return null
+  let text = null
+  if (revision && repoRoot) {
+    const rel = path.relative(repoRoot, file).replace(/\\/g, '/')
+    if (!rel.startsWith('..')) text = await git(repoRoot, ['show', `${revision}:${rel}`]).catch(() => null)
+  }
+  if (text === null) {
+    try { text = fs.readFileSync(file, 'utf8') } catch (e) { return null }
+  }
+  try { return specificationOf(JSON.parse(text)) } catch (e) { return null }
+}
+
+/** CR meta data with the derived fields applied (values that could not be derived stay as in the file). */
+function applyDerived(crData, derived) {
+  if (!derived) return crData
+  return withSpecification(withDate(withCurrentVersion(withClausesAffected(crData, derived.clauses), derived.currentVersion), derived.date), derived.specification)
+}
+
+/**
+ * CR meta data with the derived "Clauses affected", "Current version", "Date" and
+ * "Specification" (for rendering the cover page).
  * @param {object} crData
  * @param {object} opts - See clausesAffected().
  * @returns {Promise<object>}
@@ -116,6 +154,7 @@ async function withDerivedCRFields(crData, opts) {
     clauses: await clausesAffected(crData, opts),
     currentVersion: await currentVersion(crData, opts.repoRoot),
     date: await commitDate(opts.repoRoot, opts.revision),
+    specification: await specification(opts.repoRoot, opts.revision),
   })
 }
 
@@ -146,6 +185,7 @@ function updateLatestDerived(crData, opts, onChange) {
         clauses: await clausesAffected(crData, { repoRoot: opts.repoRoot, specRoot }),
         currentVersion: await currentVersion(crData, opts.repoRoot),
         date: await commitDate(opts.repoRoot),
+        specification: await specification(opts.repoRoot),
       }
       const changed = JSON.stringify(latest.get(specRoot)) !== JSON.stringify(derived)
       latest.set(specRoot, derived)
@@ -156,4 +196,4 @@ function updateLatestDerived(crData, opts, onChange) {
   }, 0)
 }
 
-module.exports = { clausesAffected, currentVersion, commitDate, withDerivedCRFields, invalidate, withLatestDerived, updateLatestDerived }
+module.exports = { clausesAffected, currentVersion, commitDate, specification, withDerivedCRFields, invalidate, withLatestDerived, updateLatestDerived }

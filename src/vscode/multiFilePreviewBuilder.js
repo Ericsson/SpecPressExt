@@ -1,6 +1,6 @@
 const vscode = require('vscode')
 const path = require('path')
-const { collectFiles, concatenateFiles, collectFilesFromCommit, createLocalResolver, createCommitResolver, diffHtml } = require('../../lib')
+const { collectFiles, concatenateFiles, collectFilesFromCommit, createLocalResolver, createCommitResolver, diffHtml, frontPageFieldsOf } = require('../../lib')
 const { insertOmittedMarkers, resolveRepoRootForSpec } = require('./helpers')
 
 /**
@@ -178,7 +178,8 @@ async function previewMultiple(state, config, ensureHandler, registerMessageHand
           if (dataFile) {
             const compareJson = compareResolver.readFileOrNull(dataFile, 'utf8')
             if (compareJson) {
-              try { compareFrontPageData = JSON.parse(compareJson) } catch (e) { /* use current */ }
+              // The derived RELEASE, VERSION and DATE are those of the shown version (frontPageData)
+              try { compareFrontPageData = Object.assign(JSON.parse(compareJson), frontPageFieldsOf(frontPageData)) } catch (e) { /* use current */ }
             }
           }
         }

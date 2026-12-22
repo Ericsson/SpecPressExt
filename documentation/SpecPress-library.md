@@ -60,7 +60,8 @@ Options:
 - `--spec-root <dir>` — Specification root for section numbering. Enables x-placeholder resolution. Omit to disable section numbering.
 - `--mermaid-config <file>` — Path to a mermaid configuration JSON file. Falls back to the built-in default.
 - `--mscgen-config <file>` — Path to an MSC-Gen configuration JSON file. Falls back to the built-in default.
-- `--front-page-data <file>` / `--cr-cover-page-data <file>` — Adds the specification front page or the CR cover page (JSON meta data).
+- `--front-page-data <file>` / `--cr-cover-page-data <file>` — Adds the specification front page or the CR cover page (JSON meta data). RELEASE, VERSION and DATE of the front page are derived from git for the exported version (see `lib/common/frontPageFields.js`; `??` where unknown).
+- `--branch <name>` — Front page: the branch of the exported version, if git cannot tell (CI checks out a detached commit: `${CI_COMMIT_BRANCH:+--branch "$CI_COMMIT_BRANCH"}`). A release branch name gives the release directly.
 - `--clauses-base <ref>` — CR cover page: "Clauses affected" are the clauses changed since `<ref>` (e.g. the branch point with the target release). The DIFF tools compute them from `--base` and the (last) revision automatically. See [CR Cover Page](CR-Cover-Page.md#clauses-affected-computed).
 
 Mermaid rendering requires Chrome or Edge to be installed on the system. MSC-Gen rendering requires the [msc-generator](https://gitlab.com/msc-generator/msc-generator) CLI tool.
@@ -108,13 +109,16 @@ Prints the fields of the CR cover page that SpecPress derives:
 - **Current version**: the latest version tag (x.y.z) of `Rel-<release>`, else of an earlier release branch, else of *main*. The release comes from `--release` or from the `Release` field of the `--cr` file.
 - **Clauses affected** (only with `--base`): the clauses (section numbers) that differ between `--base` and `--revision` (default: the working copy).
 - **Date** (only if the CR file has none): the date of the last commit: `--date-of <ref>`, else `--revision`, else HEAD. `finalize-cr` passes the tip of the merged CR branch (the second parent of the merge commit).
+- **Specification** (only with `--front-page-data`): the number in `SPEC_NUMBER` of the front page data (e.g. `TS 38.413` → `38.413`). Without a number only a warning is printed; the other fields are still written.
 
 ```bash
-node lib/cli/cr-fields.js --spec-root <dir> --release <n> [--base <ref>] [--revision <ref>] [--date-of <ref>] [--write <CR json file>]
-node lib/cli/cr-fields.js --spec-root <dir> --cr <CR json file> [--base <ref>] [--revision <ref>] [--date-of <ref>] [--write]
+node lib/cli/cr-fields.js --spec-root <dir> --release <n> [--base <ref>] [--revision <ref>] [--date-of <ref>] [--front-page-data <file>] [--write <CR json file>]
+node lib/cli/cr-fields.js --spec-root <dir> --cr <CR json file> [--base <ref>] [--revision <ref>] [--date-of <ref>] [--front-page-data <file>] [--write]
 ```
 
-`--write` stores them as `Current version`, `Clauses affected` and `Date` in the CR meta data file (a `Date` given in the file is kept) (`--write <file>`, or the `--cr` file); used by the `finalize-cr` CI job for the approved `CR####.json`.
+`--write` stores them as `Current version`, `Clauses affected`, `Date` and `Specification` in the CR meta data file (a `Date` given in the file is kept) (`--write <file>`, or the `--cr` file); used by the `finalize-cr` CI job for the approved `CR####.json`.
+
+The export CLIs (`export-html.js`, `export-docx.js`, `export-html-diff.js`, `export-docx-diff.js`) also take `Specification` of the CR cover page from `--front-page-data`, if given.
 
 ### DIFF Versions of a CR
 

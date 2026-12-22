@@ -329,8 +329,14 @@ class PreviewManager {
     const state = this.state
     const specRootFor = () => this.config.getSpecRootForFile(
       state.currentEditor && state.currentEditor.document.uri.fsPath)
-    const html = buildContextPreview(state, this.config, () => this.ensureHandler(specRootFor()))
+    const html = buildContextPreview(state, this.config, () => this.ensureHandler(specRootFor()), () => this.rerenderContextPreview())
     state.panel.webview.html = html
+  }
+
+  /** Renders the live preview again (derived front page fields changed), if it is still shown. */
+  rerenderContextPreview() {
+    const state = this.state
+    if (state.panel && state.currentEditor && !state.isMultiFilePreview && state.contextFiles.length) this.renderContextPreview()
   }
 
   /**
@@ -776,7 +782,7 @@ class PreviewManager {
     }
 
     // Render context preview
-    const html = buildContextPreview(state, this.config, () => this.ensureHandler(this.config.getSpecRootForFile(filePath)))
+    const html = buildContextPreview(state, this.config, () => this.ensureHandler(this.config.getSpecRootForFile(filePath)), () => this.rerenderContextPreview())
     state.panel.webview.html = html
     state.panel.title = this.previewTitlePrefix()
     this.refreshOutlineSoon(0)

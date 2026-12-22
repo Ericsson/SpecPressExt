@@ -354,6 +354,27 @@ test('baseline uses standard front page when no crCoverPageData', () => {
   assert.deepStrictEqual(baselineFrontPageData, frontData, 'baseline should include standard front page')
 })
 
+test('baseline front page: the derived RELEASE, VERSION and DATE of the shown version, not those of the baseline file', () => {
+  const state = makeState({ '/file.md': 'hello' })
+  const origReadFileOrNull = state.changeTrackingResolver.readFileOrNull
+  state.changeTrackingResolver.readFileOrNull = (p, enc) => {
+    if (p === '/front.json') return JSON.stringify({ SPEC_NUMBER: '38.101', TITLE: 'Old title', VERSION: 'V1.0.0' })
+    return origReadFileOrNull(p, enc)
+  }
+  let baselineFrontPageData = undefined
+  const handler = {
+    frontPageHtml: null,
+    renderBody(content, forPreview, baseDir, filePath, specRoot, frontPageData) {
+      baselineFrontPageData = frontPageData
+      return content.split('\n').filter(l => l.trim() && !l.startsWith('<!--')).map(l => `<p>${l.trim()}</p>`).join('\n')
+    }
+  }
+  const shown = { SPEC_NUMBER: '38.101', TITLE: 'New title', RELEASE: 'Release 20', VERSION: 'V20.1.0', DATE: '2026-12' }
+  applyDiff(state, handler, { frontPageData: '/front.json' }, wrapHtml('<p>hello</p>'), 'hello', '/file.md', null, { baseDir: '/', frontPageData: shown })
+  assert.deepStrictEqual(baselineFrontPageData,
+    { SPEC_NUMBER: '38.101', TITLE: 'Old title', RELEASE: 'Release 20', VERSION: 'V20.1.0', DATE: '2026-12' })
+})
+
 test('baseline uses CR cover page when crCoverPageData is provided', () => {
   const state = makeState({ '/file.md': 'hello' })
   let baselineCrData = null

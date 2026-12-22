@@ -5,7 +5,6 @@
   "description": "Schema for 3GPP Change Request (CR) cover page",
   "type": "object",
   "required": [
-    "Specification",
     "Title",
     "Source to TSG",
     "Work item code",
@@ -30,7 +29,7 @@
     },
     "Specification": {
       "type": "string",
-      "description": "Technical Specification or Report number (e.g., '38.413', '21.905', '38.101-1')",
+      "description": "Not to be filled in: taken by SpecPress from SPEC_NUMBER of the front page data (specpress.frontPageData, e.g. 'TS 38.413' gives '38.413') for the cover page, and written into the approved CR (CR####.json) by the finalize-cr CI job.",
       "pattern": "^[0-9]{2}\\.[0-9]{3}(-[0-9])?$",
       "examples": [
         "38.413",

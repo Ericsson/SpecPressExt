@@ -3,6 +3,7 @@ const path = require('path')
 const fs = require('fs')
 const { collectFiles, concatenateFiles, detectCRCoverPage, loadCRCoverPageData, getRepoRoot } = require('../../lib')
 const { withLatestDerived, updateLatestDerived } = require('./crClauses')
+const { withLatestFrontPage, updateLatestFrontPage } = require('./frontPageFields')
 const { applyDiff } = require('./diffRenderer')
 
 /**
@@ -27,9 +28,11 @@ function buildFileContext(config, currentFilePath) {
  * @param {Object} state - StateManager instance.
  * @param {Object} config - ConfigLoader instance.
  * @param {Function} ensureHandler - Function to ensure handler is initialized.
+ * @param {() => void} [onDerivedChange] - Called when the derived front page fields
+ *   (RELEASE, VERSION, DATE) of the working copy change: render again.
  * @returns {string} Complete HTML document.
  */
-function buildContextPreview(state, config, ensureHandler) {
+function buildContextPreview(state, config, ensureHandler, onDerivedChange) {
   if (!state.currentEditor || state.contextFiles.length === 0) return ''
 
   const currentFilePath = state.currentEditor.document.uri.fsPath
@@ -79,7 +82,12 @@ function buildContextPreview(state, config, ensureHandler) {
   ensureHandler()
 
   const baseDir = path.dirname(currentFilePath)
-  const frontPageData = isAtSpecStart ? config.loadFrontPageData() : null
+  // RELEASE, VERSION and DATE of the working copy: the last derived values, updated in the background
+  let frontPageData = isAtSpecStart ? config.loadFrontPageData() : null
+  if (frontPageData) {
+    updateLatestFrontPage(specRoot, onDerivedChange)
+    frontPageData = withLatestFrontPage(frontPageData, specRoot)
+  }
   let html = state.handler.renderMarkdown(concatenated, baseDir, null, specRoot, frontPageData, crCoverPageData)
 
   html = applyDiff(state, state.handler, config, html, concatenated, null, contextFiles, {

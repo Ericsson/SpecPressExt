@@ -65,7 +65,6 @@ history/
 
 ```json
 {
-  "Specification": "38.413",
   "Release": 17,
   "CR": "0123",
   "Title": "Correction to handover procedure",
@@ -74,6 +73,8 @@ history/
   "Summary of change": "Add clarification text to section 8.3..."
 }
 ```
+
+`Specification` is not written in `CRxxxx.json`: SpecPress takes it from the front page data (see [Specification (derived)](#specification-derived)).
 
 ### Optional Fields
 
@@ -109,7 +110,7 @@ history/
 | Field | Type | Required | Description | Example |
 |-------|------|----------|-------------|---------|
 | `TDoc Number` | string | No | Meeting document number | `"RP-240123"` |
-| `Specification` | string | **Yes** | TS/TR number | `"38.413"` |
+| `Specification` | string | No (derived) | TS/TR number; taken from the front page data, see below | `"38.413"` |
 | `CR` | string/number | **Yes** | 4-digit CR number | `"0123"` or `123` |
 | `rev` | string/number | No | Revision number (0 = "-") | `"1"` or `1` |
 | `Release` | integer | **Yes** | Target 3GPP release (shown as Rel-N) | `17` |
@@ -170,6 +171,10 @@ The cover page shows the derived version in the preview, in the HTML and DOCX ex
 
 `Date` is optional. If `CRxxxx.json` has none, the cover page shows the date of the last commit of the CR branch (in the preview and in exports of the working copy: of the current commit, HEAD; in exports of another version: of that commit). When a CR is merged, the `finalize-cr` CI job writes the date of the last commit of the merged CR branch into the approved `CR####.json`. A date given in the file is always kept.
 
+#### Specification (derived)
+
+`Specification` is not written in `CRxxxx.json`: SpecPress takes it from `SPEC_NUMBER` of the specification's front page data (`specpress.frontPageData`, e.g. `specification/assets/specFrontPage.json`): `"TS 38.413"` gives `38.413`, `"TR 38.101-1"` gives `38.101-1`. For an export of another version, the front page data of that version is used. The cover page shows it in the preview, in the HTML and DOCX exports and in the CI pipeline's DIFF exports (`FRONT_PAGE_DATA` of the CI template); when a CR is merged, the `finalize-cr` CI job writes it into the approved `CR####.json`. If `SPEC_NUMBER` has no number yet (e.g. the placeholder `TS xx.xxx`), the cover page shows the value of the CR file, if any.
+
 #### Clauses affected (computed)
 
 `Clauses affected` is not written in `CRxxxx.json`: SpecPress computes it from the specification itself. These are the clauses (section numbers) that differ between the **branch point** of the CR branch with its target release and the CR's version, in document order:
@@ -178,7 +183,7 @@ The cover page shows the derived version in the preview, in the HTML and DOCX ex
 - a clause whose subsections all changed is listed instead of them (e.g. `5.3` instead of `5.3.1, 5.3.2`);
 - target release: the `Release` field, else the release of `Current version`, else *main*; the branch point is the merge-base with that branch (as for the DIFF in the CI pipeline, also after merging the release into the CR branch).
 
-The cover page shows the computed clauses in the preview, in the extension's HTML and DOCX exports (for the exported version) and in the CI pipeline's DIFF exports. When a CR is merged, the `finalize-cr` CI job writes them into the approved `CR####.json` (`Clauses affected`), where the change history table (`{ChangeHistory}`) shows them. Without git (or without a target branch), the cover page shows the value of the file, if any. The CLI `node lib/cli/cr-fields.js --spec-root <dir> --cr <file> [--base <ref>] [--revision <ref>] [--date-of <ref>] [--write]` prints the derived fields (`Current version`, `Date`; `Clauses affected` with `--base`) and, with `--write`, writes them into the file.
+The cover page shows the computed clauses in the preview, in the extension's HTML and DOCX exports (for the exported version) and in the CI pipeline's DIFF exports. When a CR is merged, the `finalize-cr` CI job writes them into the approved `CR####.json` (`Clauses affected`), where the change history table (`{ChangeHistory}`) shows them. Without git (or without a target branch), the cover page shows the value of the file, if any. The CLI `node lib/cli/cr-fields.js --spec-root <dir> --cr <file> [--base <ref>] [--revision <ref>] [--date-of <ref>] [--front-page-data <file>] [--write]` prints the derived fields (`Current version`, `Date`; `Clauses affected` with `--base`; `Specification` with `--front-page-data`) and, with `--write`, writes them into the file.
 
 #### Markdown in the long text fields
 

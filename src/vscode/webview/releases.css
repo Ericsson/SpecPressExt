@@ -13,7 +13,9 @@
 #sp-release button.sp-rel-go:disabled { background: var(--vscode-button-secondaryBackground, #e0e0e0); color: var(--vscode-button-secondaryForeground, #666); opacity: .6; }
 #sp-release fieldset.sp-rel-box { border: 1px solid var(--vscode-widget-border, var(--vscode-input-border, #bbb)); border-radius: 4px; margin: 8px 0; padding: 2px 8px 6px; min-width: 0; }
 #sp-release legend.sp-rel-box-title { font-size: 11px; opacity: .85; padding: 0 4px; }
-#sp-release .sp-rel-foot { display: flex; justify-content: flex-end; margin: 6px 0 0; }
+#sp-release .sp-rel-foot { display: flex; justify-content: flex-end; gap: 6px; flex-wrap: wrap; margin: 6px 0 0; }
+/* "Create new CR branch" on the left, "Switch to ..." on the right */
+#sp-release .sp-rel-newcr { margin-right: auto; }
 #sp-release .sp-rel-here { font-size: 10px; margin-left: 3px; opacity: .8; }
 #sp-release .sp-rel-hint { opacity: .75; }
 #sp-release .sp-rel-warn { color: var(--vscode-editorWarning-foreground, #b8860b); }

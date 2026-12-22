@@ -11,6 +11,7 @@ const { ExportForm } = require('../exportForm')
 const { ReleaseForm } = require('../releaseForm')
 const { NOT_CONFIGURED_MSG, prefetchBranchStep, invalidateBranchStep, getCurrentBranch } = require('../helpers')
 const { collectFiles } = require('../../../lib')
+const { invalidateLatestFrontPage } = require('../frontPageFields')
 const { logger } = require('../logger')
 
 /**
@@ -188,6 +189,7 @@ function watchGitRefs({ context, exportForm, releaseForm }) {
     let refsTimer = null
     const onGitChange = (uri) => {
       invalidateBranchStep(repoRoot)
+      invalidateLatestFrontPage() // RELEASE/VERSION/DATE of the live preview's front page
       clearTimeout(refsTimer)
       refsTimer = setTimeout(() => prefetchBranchStep(repoRoot), 2000)
       if (path.normalize(uri.fsPath).toLowerCase() !== path.join(gitDir, 'HEAD').toLowerCase()) return

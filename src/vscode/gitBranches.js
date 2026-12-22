@@ -9,7 +9,7 @@
  *
  * All git calls run without a shell and asynchronously (specpress git()).
  */
-const { git, versionOfTag, compareVersions, releaseNumber: crReleaseNumber, refsFromList, versionBranchOf, bestVersionTag } = require('../../lib')
+const { git, versionOfTag, compareVersions, releaseNumber: crReleaseNumber, refsFromList, versionBranchOf, bestVersionTag, deriveFrontPageFields } = require('../../lib')
 
 const RELEASE_RE = /^rel(?:ease)?[-_/ ]?(\d+)/i
 const MAIN_RE = /^(main|master)$/i
@@ -164,11 +164,14 @@ async function checkCRVersion(repoRoot, specRoot) {
 
   // Two rounds of parallel git calls (each git process takes 0.1-0.5 s on Windows, more
   // while several run at once)
-  const [refList, containing, current] = await Promise.all([
+  const [refList, containing, current, branchRelease] = await Promise.all([
     git(repoRoot, ['for-each-ref', '--format=%(refname)', 'refs/heads/', 'refs/remotes/']).catch(() => ''),
     git(repoRoot, ['for-each-ref', '--contains', 'HEAD', '--format=%(refname)', 'refs/heads/', 'refs/remotes/']).catch(() => ''),
     git(repoRoot, ['symbolic-ref', '-q', '--short', 'HEAD']).then(s => s.trim(), () => ''),
+    // The release branch the CR branch was created from (as for the front page)
+    deriveFrontPageFields({ repoRoot }).then(d => d.release, () => null),
   ])
+  const mismatch = releaseMismatch(data.Release, branchRelease, refsFromList(refList), relFile)
   const branch = versionBranchOf(refsFromList(refList), data.Release)
   const cr = crNumber(data)
   const candidates = mergeCandidates(refList, [branch && branch.name, 'main', 'master'], current)
@@ -181,18 +184,19 @@ async function checkCRVersion(repoRoot, specRoot) {
     git(repoRoot, ['cat-file', '--batch-check'], { input: objects.join('\n') + '\n' }).catch(() => ''),
   ])
   const latest = bestVersionTag(tagsOfBranch)
-  if (!branch || !latest) return none([`No version tag (x.y.z) found on Rel-${crReleaseNumber(data.Release)}, an earlier release branch or main, so "Current version" cannot be derived.`])
+  if (!branch || !latest) return none([...mismatch, `No version tag (x.y.z) found on Rel-${crReleaseNumber(data.Release)}, an earlier release branch or main, so "Current version" cannot be derived.`])
   const derived = { version: latest.version, tag: latest.tag, branch: branch.name, hash: latest.hash }
-  const result = { file: relFile, current: derived.version, target: derived.branch, latest: derived.version, latestTag: derived.tag, merged: null, problems: [] }
+  const result = { file: relFile, current: derived.version, target: derived.branch, latest: derived.version, latestTag: derived.tag, merged: null, problems: [...mismatch] }
 
   // cat-file --batch-check: one line per object, "<spec> missing" if it does not exist
   const present = batch.split('\n').filter(Boolean).map(l => !/ missing$/.test(l))
   result.merged = crMergedFrom({ cr, candidates, draftCommitted: present[0] === true, contains: new Set(containing.split('\n').filter(Boolean)), finalizedIn: present.slice(1) })
   if (result.merged) {
     const m = result.merged
-    result.problems.push(m.how === 'merge'
+    // A merged CR branch: only this (it should not be continued)
+    result.problems = [m.how === 'merge'
       ? `This CR branch has already been merged into ${m.into}${m.cr ? ` (${m.cr})` : ''}. Do not continue on it: for further changes, create a new CR branch from ${m.into}.`
-      : `${m.into} already has history/${m.cr}.json: this CR seems to be merged already (e.g. squashed), or its CR number is taken. Do not continue on a merged CR branch: for further changes, create a new CR branch from ${m.into}.`)
+      : `${m.into} already has history/${m.cr}.json: this CR seems to be merged already (e.g. squashed), or its CR number is taken. Do not continue on a merged CR branch: for further changes, create a new CR branch from ${m.into}.`]
     return result
   }
   const merged = tagsOfHead.split('\n').map(s => s.trim()).includes(derived.tag)
@@ -201,6 +205,24 @@ async function checkCRVersion(repoRoot, specRoot) {
       `Merge ${derived.branch} into it (Source Control view \u203a \u22ef \u203a Branch \u203a Merge...), so the CR is based on the latest specification.`)
   }
   return result
+}
+
+/**
+ * The problem if the CR branch was created from another release branch than its "Release"
+ * says. Only if the branch Rel-<Release> exists: a CR for a release whose branch has not been
+ * created yet starts from an earlier release branch.
+ * @param {number|string} release - "Release" of the CR meta data.
+ * @param {number|null} branchRelease - Release of the branch the CR branch was created from.
+ * @param {Map<string, string>} refs - See refsFromList().
+ * @returns {string[]} The problem, or none.
+ */
+function releaseMismatch(release, branchRelease, refs, relFile) {
+  const n = crReleaseNumber(release)
+  if (n === null || branchRelease === null || branchRelease === undefined || branchRelease === n) return []
+  const target = [...refs.keys()].find(name => releaseNumber(name) === n)
+  if (!target) return []
+  return [`This CR branch was created from Rel-${branchRelease}, but ${relFile} says "Release": ${n}. ` +
+    `Correct "Release", or create the CR branch from ${target} ("Create new CR branch").`]
 }
 
 /** "CR0007" for the CR number of the CR meta data, or null. */

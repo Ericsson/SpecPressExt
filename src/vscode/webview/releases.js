@@ -13,6 +13,8 @@
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const save = () => { if (!api.getState) return; const st = api.getState() || {}; st.release = ui; api.setState(st); };
   const day = (unix) => { if (!unix) return ''; const d = new Date(unix * 1000); const p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
+  // Release branches (Rel-20, ...; same rule as RELEASE_RE of gitBranches.js): new CRs are based on them, not on main
+  const isRelease = (name) => !!name && /^rel(?:ease)?[-_/ ]?\d+/i.test(name);
 
   // "selected: main" / "selected: Rel-20" / "selected: CR 'name'" in the section heading (also folded;
   // same rules as selectedLabel() of the extension side)
@@ -74,7 +76,9 @@
         <div class="sp-rel-row"><input type="text" class="sp-rel-filter" placeholder="${esc(crPlaceholder())}" value="${esc(ui.filter)}">
           <label title="Also CR branches of other releases than the one chosen above"><input type="checkbox" class="sp-rel-all" ${ui.all ? 'checked' : ''}> all releases</label></div>
         <div class="sp-rel-list"></div>
-        <div class="sp-rel-foot"><button class="sp-rel-go sp-rel-crgo">Switch to ...</button></div>
+        <div class="sp-rel-foot"><button class="sp-rel-newcr" ${!isRelease(ui.release) || r.busy ? 'disabled' : ''}
+          title="${!isRelease(ui.release) ? 'Choose a release (Rel-20, Rel-21, ...) above first' : 'Creates a new CR branch from the latest version of ' + esc(ui.release) + ' and its CR meta data'}">Create new CR branch</button>
+          <button class="sp-rel-go sp-rel-crgo">Switch to ...</button></div>
       </fieldset>
       ${status ? '<div class="sp-rel-hint">' + esc(status) + '</div>' : ''}`;
     box.querySelectorAll('[data-rel]').forEach(b => b.addEventListener('click', () => {
@@ -88,6 +92,8 @@
     if (all) all.addEventListener('change', () => { ui.all = all.checked; save(); renderList(); });
     const go = box.querySelector('.sp-rel-crgo');
     if (go) go.addEventListener('click', () => { if (ui.cr) api.postMessage({ type: 'spRelSwitch', branch: ui.cr }); });
+    const newCr = box.querySelector('.sp-rel-newcr');
+    if (newCr) newCr.addEventListener('click', () => { if (isRelease(ui.release)) api.postMessage({ type: 'spRelCreateCR', release: ui.release }); });
     box.querySelector('.sp-rel-refresh').addEventListener('click', () => { status = ''; api.postMessage({ type: 'spRelRefresh' }); });
     renderList();
   }

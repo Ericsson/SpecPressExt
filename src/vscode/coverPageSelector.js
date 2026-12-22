@@ -1,6 +1,7 @@
 const vscode = require('vscode')
 const path = require('path')
 const { detectCRCoverPage, loadCRCoverPageData, loadCRCoverPageDataFromCommit } = require('../../lib')
+const { withDerivedFrontPage } = require('./frontPageFields')
 /**
  * Prompts the user to select a cover page type for export.
  * Detects available options (CR cover page, standard front page) and presents them.
@@ -51,7 +52,8 @@ async function selectCoverPage(config, specRoot, source = {}) {
     return { type: 'cr', crData: choice.crData, crFilePath: choice.crFilePath }
   }
   if (choice.value === 'standard') {
-    const data = config.loadFrontPageData()
+    // RELEASE, VERSION and DATE of the shown version (derived from git)
+    const data = await withDerivedFrontPage(config.loadFrontPageData(), { repoRoot: source.repoRoot || null, specRoot, revision: source.ref || null })
     if (data) return { type: 'standard', frontPage: data }
   }
   return { type: 'none' }
@@ -110,7 +112,8 @@ function coverPageOptions(config, specRoot, cr) {
  */
 async function resolveCoverPage(config, specRoot, type, source = {}) {
   if (type === 'standard') {
-    const data = config.loadFrontPageData()
+    // RELEASE, VERSION and DATE of the exported version (derived from git)
+    const data = await withDerivedFrontPage(config.loadFrontPageData(), { repoRoot: source.repoRoot || null, specRoot, revision: source.ref || null })
     return { frontPageData: data || null, crCoverPageData: null }
   }
   if (type === 'cr') {
@@ -134,7 +137,7 @@ async function resolveCoverPage(config, specRoot, type, source = {}) {
     if (!ref) {
       const versionProblems = await crVersionProblems(specRoot)
       if (versionProblems.length) {
-        const action = await vscode.window.showWarningMessage('The CR is not based on the latest version of its release.',
+        const action = await vscode.window.showWarningMessage('The CR has problems with its release.',
           { modal: true, detail: versionProblems.join('\n\n') },
           'Export anyway', 'Open CR meta data')
         if (action === 'Open CR meta data') await vscode.window.showTextDocument(vscode.Uri.file(cr.filePath))

@@ -183,7 +183,8 @@ finalize-cr:
       # - Clauses affected: the clauses changed by this push (the merge of the CR): the version
       #   before the push (CI_COMMIT_BEFORE_SHA; for a new branch: the first parent) against HEAD;
       # - Date (only if the CR has none): the date of the last commit of the CR branch: the second
-      #   parent of a merge commit, else (fast-forward, squash) HEAD.
+      #   parent of a merge commit, else (fast-forward, squash) HEAD;
+      # - Specification: the number in SPEC_NUMBER of the front page data (FRONT_PAGE_DATA).
       BASE="$CI_COMMIT_BEFORE_SHA"
       if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then BASE="HEAD^1"; fi
       DATE_OF="HEAD"
@@ -191,15 +192,15 @@ finalize-cr:
       git fetch --unshallow --tags origin '+refs/heads/*:refs/remotes/origin/*' 2>/dev/null || git fetch --tags origin '+refs/heads/*:refs/remotes/origin/*'
       git clone --depth 1 --branch "$SPECPRESS_REF" "$SPECPRESS_REPO" /tmp/specpress
       (cd /tmp/specpress && npm ci --omit=dev --silent)
-      if node /tmp/specpress/lib/cli/cr-fields.js --spec-root "$SPEC_ROOT" --cr "$TARGET_FILE" --base "$BASE" --revision HEAD --date-of "$DATE_OF" --write; then
+      if node /tmp/specpress/lib/cli/cr-fields.js --spec-root "$SPEC_ROOT" --cr "$TARGET_FILE" --base "$BASE" --revision HEAD --date-of "$DATE_OF" ${FRONT_PAGE_DATA:+--front-page-data "$FRONT_PAGE_DATA"} --write; then
         git add "$TARGET_FILE"
       else
-        echo "WARNING: Current version / Clauses affected / Date could not be derived; $TARGET_FILE is committed without them."
+        echo "WARNING: Current version / Clauses affected / Date / Specification could not be derived; $TARGET_FILE is committed without them."
       fi
 
       git config user.email "ci@specpress"
       git config user.name "SpecPress CI"
-      git commit -m "Finalize ${CR_PADDED}: rename CRxxxx.json to ${CR_PADDED}.json, current version, clauses affected, date"
+      git commit -m "Finalize ${CR_PADDED}: rename CRxxxx.json to ${CR_PADDED}.json, current version, clauses affected, date, specification"
 
       REMOTE_URL=$(echo "$CI_PROJECT_URL.git" | sed "s|https://|https://${CI_PUSH_USER}:${CI_PUSH_TOKEN}@|")
       git push "$REMOTE_URL" HEAD:"$CI_COMMIT_REF_NAME"
@@ -311,6 +312,7 @@ export:
           --backend libreoffice \
           --spec-root "$SPEC_ROOT" \
           --cr-cover-page-data "$CR_FILE" \
+          ${FRONT_PAGE_DATA:+--front-page-data "$FRONT_PAGE_DATA"} \
           $SHOW_TDOC
 
         echo "--- Generating HTML DIFF ---"
@@ -321,9 +323,14 @@ export:
           --revision "$REVISION" \
           --spec-root "$SPEC_ROOT" \
           --cr-cover-page-data "$CR_FILE" \
+          ${FRONT_PAGE_DATA:+--front-page-data "$FRONT_PAGE_DATA"} \
           $SHOW_TDOC
       else
         echo "=== No CRxxxx.json found — normal export ==="
+
+        # Front page: RELEASE, VERSION and DATE are derived from the release branch, its
+        # version tags and the commit (lib/common/frontPageFields.js): full history and tags
+        git fetch --unshallow --tags origin '+refs/heads/*:refs/remotes/origin/*' 2>/dev/null || git fetch --tags origin '+refs/heads/*:refs/remotes/origin/*' 2>/dev/null || true
 
         DOCX_LABEL="${COMMIT_DATE}_${SPEC_NUMBER}_${BRANCH_NAME}_${SHORT_SHA}.docx"
         HTML_LABEL="${COMMIT_DATE}_${SPEC_NUMBER}_${BRANCH_NAME}_${SHORT_SHA}.html"
@@ -333,14 +340,16 @@ export:
           "$SPEC_ROOT" \
           "output/export.docx" \
           --spec-root "$SPEC_ROOT" \
-          ${FRONT_PAGE_DATA:+--front-page-data "$FRONT_PAGE_DATA"}
+          ${FRONT_PAGE_DATA:+--front-page-data "$FRONT_PAGE_DATA"} \
+          ${CI_COMMIT_BRANCH:+--branch "$CI_COMMIT_BRANCH"}
 
         echo "--- Generating HTML ---"
         node /tmp/specpress/lib/cli/export-html.js \
           "$SPEC_ROOT" \
           "output/export.html" \
           --spec-root "$SPEC_ROOT" \
-          ${FRONT_PAGE_DATA:+--front-page-data "$FRONT_PAGE_DATA"}
+          ${FRONT_PAGE_DATA:+--front-page-data "$FRONT_PAGE_DATA"} \
+          ${CI_COMMIT_BRANCH:+--branch "$CI_COMMIT_BRANCH"}
       fi
 
       echo "DOCX: output/export.docx ($DOCX_LABEL)"
