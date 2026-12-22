@@ -1,7 +1,8 @@
 /**
  * Activation: editor features for the specification files: section numbers (Explorer
  * tooltips, Outline view, hovers, diagnostics with quick fixes, completion), cross
- * references, the live link check, the JsonTable editor and the band combination pane.
+ * references, the live link check, curly quotation marks (warnings, quick fixes, fix on save),
+ * the JsonTable editor and the band combination pane.
  */
 const vscode = require('vscode')
 const { JsonTableEditorProvider } = require('../jsonTableEditor')

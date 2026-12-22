@@ -5,8 +5,8 @@
  * - previewSetup.js: the preview side bar with the export form and "Releases and CRs";
  * - previewCommands.js: commands of the preview, multi-page preview, change tracking, export;
  * - commentSetup.js: the comment system and its commands;
- * - languageFeatures.js: section numbers, cross references, link check, JsonTable editor,
- *   band combination pane;
+ * - languageFeatures.js: section numbers, cross references, link check, curly quotation marks,
+ *   JsonTable editor, band combination pane;
  * - workspaceSetup.js: debug logging and the listeners of the workspace.
  *
  * The command that initializes a new specification workspace is in src/vscode/initWorkspace.js.
